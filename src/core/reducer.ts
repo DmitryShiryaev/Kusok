@@ -1,27 +1,33 @@
 import { formatKopecks } from './format'
 import {
   MIN_SLICES_TO_ORDER,
-  SLICES_PER_PIZZA,
   compareIds,
   getMenuPizza,
   occupiedCount,
   pizzaLabel,
-  pizzaTotalKopecks,
   sliceFlavorId,
   sliceId,
-  validateFlavors,
 } from './menu'
 import { calculateMoney, priceChanges } from './money'
 import { colorForIndex } from './palette'
+import {
+  computeFirstClaimAt,
+  computeRepackMoves,
+  findClaimLocation,
+  makeClaimId,
+  packPizzas,
+} from './packing'
 import type {
   AppEvent,
   AppState,
+  Claim,
   FlavorId,
   LogEntry,
   LogKind,
   Participant,
   Pizza,
   PriceChange,
+  RepackMove,
   ReduceResult,
 } from './types'
 
@@ -37,33 +43,21 @@ function findPizza(state: AppState, pizzaId: string): Pizza | undefined {
   return state.gathering.pizzas.find((pizza) => pizza.id === pizzaId)
 }
 
-function flavorName(flavorId: FlavorId): string {
+function flavorName(flavorId: FlavorId | null): string {
+  if (!flavorId) return 'пустая половина'
   return getMenuPizza(flavorId)?.name ?? flavorId
-}
-
-function halfSliceIndices(half: 'A' | 'B'): number[] {
-  // halfA — левая половина (индексы 4..7), halfB — правая (0..3).
-  return half === 'A' ? [4, 5, 6, 7] : [0, 1, 2, 3]
-}
-
-function halfOccupied(pizza: Pizza, half: 'A' | 'B'): number {
-  return halfSliceIndices(half).reduce(
-    (sum, index) => (pizza.slices[index]?.ownerId ? sum + 1 : sum),
-    0,
-  )
-}
-
-function hasWholeOnlyFlavor(pizza: Pick<Pizza, 'halfA' | 'halfB'>): boolean {
-  const a = getMenuPizza(pizza.halfA)
-  const b = getMenuPizza(pizza.halfB)
-  return Boolean((a && !a.half_allowed) || (b && !b.half_allowed))
 }
 
 function appendLog(
   state: AppState,
   kind: LogKind,
   text: string,
-  extra: { personId?: string; pizzaId?: string; changes?: PriceChange[] } = {},
+  extra: {
+    personId?: string
+    pizzaId?: string
+    changes?: PriceChange[]
+    moves?: RepackMove[]
+  } = {},
 ): void {
   const gathering = state.gathering
   const id = gathering.nextLogSeq
@@ -72,112 +66,97 @@ function appendLog(
   if (extra.personId) entry.personId = extra.personId
   if (extra.pizzaId) entry.pizzaId = extra.pizzaId
   if (extra.changes && extra.changes.length > 0) entry.changes = extra.changes
+  if (extra.moves && extra.moves.length > 0) entry.moves = extra.moves
   gathering.log.push(entry)
 }
 
 function releaseAllSlices(pizza: Pizza): number {
   let released = 0
   for (const slice of pizza.slices) {
-    if (slice.ownerId !== null) {
+    if (slice.ownerId !== null || slice.claimId) {
+      if (slice.ownerId !== null) released += 1
       slice.ownerId = null
-      released += 1
+      slice.claimId = null
     }
   }
   return released
-}
-
-function makePizza(id: string, halfA: string, halfB: string): Pizza {
-  return {
-    id,
-    halfA,
-    halfB,
-    status: 'ACTIVE',
-    slices: Array.from({ length: SLICES_PER_PIZZA }, (_, index) => ({
-      index,
-      ownerId: null,
-    })),
-  }
-}
-
-/**
- * Ищет активную пиццу, в которой есть свободный кусок нужного вкуса.
- * Пиццы и куски перебираются детерминированно по строковому id.
- */
-function findFreeSliceForFlavor(
-  state: AppState,
-  flavor: FlavorId,
-): { pizza: Pizza; sliceIndex: number } | null {
-  const pizzas = [...state.gathering.pizzas].sort((a, b) => compareIds(a.id, b.id))
-  for (const pizza of pizzas) {
-    if (pizza.status !== 'ACTIVE') continue
-    const freeSlices = pizza.slices
-      .filter(
-        (slice) =>
-          slice.ownerId === null && sliceFlavorId(pizza, slice.index) === flavor,
-      )
-      .sort((a, b) => compareIds(sliceId(pizza.id, a.index), sliceId(pizza.id, b.index)))
-    const first = freeSlices[0]
-    if (first) return { pizza, sliceIndex: first.index }
-  }
-  return null
-}
-
-/** Доска генерируется из выбранных кусков: пустые активные пиццы исчезают. */
-function removeEmptyActivePizzas(state: AppState): string[] {
-  const removed: string[] = []
-  const pizzas = state.gathering.pizzas
-  for (let index = pizzas.length - 1; index >= 0; index -= 1) {
-    const pizza = pizzas[index]
-    if (pizza && pizza.status === 'ACTIVE' && occupiedCount(pizza) === 0) {
-      pizzas.splice(index, 1)
-      removed.push(pizza.id)
-    }
-  }
-  return removed.reverse()
 }
 
 function formatPizzaLog(pizza: Pizza): string {
   return `${pizzaLabel(pizza)} (${pizza.id})`
 }
 
-interface FallbackSource {
-  pizza: Pizza
-  sliceIndex: number
+function movesSummary(state: AppState, moves: RepackMove[]): string {
+  return moves
+    .map((move) => {
+      const person = findParticipant(state, move.ownerId)?.name ?? move.ownerId
+      const from = move.fromPizzaId
+        ? `${move.fromPizzaId}#${(move.fromSliceIndex ?? 0) + 1}`
+        : 'новая'
+      return `${person} · ${flavorName(move.flavor)}: ${from} → ${move.toPizzaId}#${move.toSliceIndex + 1}`
+    })
+    .join('; ')
+}
+
+function syncFirstClaimAt(state: AppState): void {
+  state.gathering.firstClaimAt = computeFirstClaimAt(state.gathering.claims)
+}
+
+/**
+ * Пересобирает каноническую доску из спроса и фиксирует перемещения.
+ * Возвращает список перемещений; лог repack дописывается, если logMoves=true.
+ */
+function repackState(state: AppState, logMoves = true): RepackMove[] {
+  const oldPizzas = state.gathering.pizzas
+  const newPizzas = packPizzas(state.gathering.claims, state.gathering.firstClaimAt)
+  const moves = computeRepackMoves(oldPizzas, newPizzas)
+  state.gathering.pizzas = newPizzas
+  state.gathering.movedClaimIds = moves.map((move) => move.claimId)
+  if (logMoves && moves.length > 0) {
+    appendLog(state, 'repack', `Пересборка: ${movesSummary(state, moves)}`, { moves })
+  }
+  return moves
+}
+
+interface FallbackResolution {
+  personId: string
+  fromFlavor: FlavorId
+  toFlavor: FlavorId
+  count: number
+  targetPizzaId: string | null
+  reason: 'moved' | 'no_target'
+  sourcePizzaIds: string[]
 }
 
 function closeGathering(state: AppState, reason: 'deadline' | 'early'): void {
   const gathering = state.gathering
   if (gathering.status !== 'OPEN') return
 
+  // Финальная каноническая упаковка перед заморозкой (D22).
+  const finalRepackMoves = repackState(state)
   const beforeMoney = calculateMoney(state)
   const closedAt = state.now
-  const fallbacks: Array<{
-    personId: string
-    fromFlavor: FlavorId
-    toFlavor: FlavorId
-    count: number
-    targetPizzaId: string | null
-    reason: 'moved' | 'no_target'
-    sourcePizzaIds: string[]
-  }> = []
+  const fallbacks: FallbackResolution[] = []
+  const fallbackMoves: RepackMove[] = []
+  const claimsById = new Map(gathering.claims.map((claim) => [claim.id, claim]))
 
-  // Один проход фолбэков: порядок строкового id, без отката.
+  // Один проход фолбэков по строковому id, без отката; без пересборки после.
   const orderedPeople = [...state.participants].sort((a, b) => compareIds(a.id, b.id))
   for (const person of orderedPeople) {
     const fallback = person.fallback
     if (!fallback || person.status !== 'ACTIVE') continue
 
-    // Источник — только активные пиццы, которые СЕЙЧАС недобрали (<6).
-    const sourceEntries: FallbackSource[] = []
+    const sourceEntries: Array<{ pizza: Pizza; sliceIndex: number; claimId: string }> = []
     for (const pizza of gathering.pizzas) {
       if (pizza.status !== 'ACTIVE') continue
       if (occupiedCount(pizza) >= MIN_SLICES_TO_ORDER) continue
       for (const slice of pizza.slices) {
         if (
           slice.ownerId === person.id &&
+          slice.claimId &&
           sliceFlavorId(pizza, slice.index) === fallback.fromFlavor
         ) {
-          sourceEntries.push({ pizza, sliceIndex: slice.index })
+          sourceEntries.push({ pizza, sliceIndex: slice.index, claimId: slice.claimId })
         }
       }
     }
@@ -191,7 +170,6 @@ function closeGathering(state: AppState, reason: 'deadline' | 'early'): void {
     let target: { pizza: Pizza; freeCount: number } | null = null
     for (const pizza of gathering.pizzas) {
       if (pizza.status !== 'ACTIVE') continue
-      // Цель — другая активная пицца (не исходная и не CANCELLED).
       if (sourcePizzaIds.includes(pizza.id)) continue
       const freeTo = pizza.slices.filter(
         (slice) =>
@@ -213,7 +191,10 @@ function closeGathering(state: AppState, reason: 'deadline' | 'early'): void {
     if (!target) {
       for (const entry of sourceEntries) {
         const slice = entry.pizza.slices.find((item) => item.index === entry.sliceIndex)
-        if (slice && slice.ownerId === person.id) slice.ownerId = null
+        if (slice && slice.ownerId === person.id) {
+          slice.ownerId = null
+          slice.claimId = null
+        }
       }
       fallbacks.push({
         personId: person.id,
@@ -244,11 +225,28 @@ function closeGathering(state: AppState, reason: 'deadline' | 'early'): void {
       )
       .slice(0, count)
 
-    for (const entry of sourceEntries) {
-      const slice = entry.pizza.slices.find((item) => item.index === entry.sliceIndex)
-      if (slice && slice.ownerId === person.id) slice.ownerId = null
-    }
-    for (const slice of targetSlices) slice.ownerId = person.id
+    sourceEntries.forEach((entry, index) => {
+      const targetSlice = targetSlices[index]
+      if (!targetSlice) return
+      const sourceSlice = entry.pizza.slices.find((item) => item.index === entry.sliceIndex)
+      const claim = claimsById.get(entry.claimId)
+      if (claim) claim.flavor = fallback.toFlavor
+      if (sourceSlice) {
+        sourceSlice.ownerId = null
+        sourceSlice.claimId = null
+      }
+      targetSlice.ownerId = person.id
+      targetSlice.claimId = entry.claimId
+      fallbackMoves.push({
+        claimId: entry.claimId,
+        ownerId: person.id,
+        flavor: fallback.toFlavor,
+        fromPizzaId: entry.pizza.id,
+        fromSliceIndex: entry.sliceIndex,
+        toPizzaId: target.pizza.id,
+        toSliceIndex: targetSlice.index,
+      })
+    })
 
     fallbacks.push({
       personId: person.id,
@@ -267,6 +265,11 @@ function closeGathering(state: AppState, reason: 'deadline' | 'early'): void {
     )
   }
 
+  const closeRepackMoves = [...finalRepackMoves, ...fallbackMoves]
+  if (closeRepackMoves.length > 0) {
+    gathering.movedClaimIds = closeRepackMoves.map((move) => move.claimId)
+  }
+
   const activePizzas = gathering.pizzas.filter((pizza) => pizza.status === 'ACTIVE')
   const orderedCandidates = activePizzas.filter(
     (pizza) => occupiedCount(pizza) >= MIN_SLICES_TO_ORDER,
@@ -280,6 +283,36 @@ function closeGathering(state: AppState, reason: 'deadline' | 'early'): void {
     for (const slice of pizza.slices) {
       if (slice.ownerId) candidateEaters.add(slice.ownerId)
     }
+  }
+
+  const logCloseRepackAndClaims = (orderedCount: number, cancelledCount: number): void => {
+    appendLog(
+      state,
+      'repack',
+      closeRepackMoves.length > 0
+        ? `Пересборка при закрытии: ${movesSummary(state, closeRepackMoves)} · в заказе: ${orderedCount}, отменено: ${cancelledCount}`
+        : `Пересборка при закрытии: перемещений нет · в заказе: ${orderedCount}, отменено: ${cancelledCount}`,
+      { moves: closeRepackMoves },
+    )
+    const surviving: Claim[] = []
+    for (const pizza of gathering.pizzas) {
+      if (pizza.status !== 'ORDERED') continue
+      for (const slice of pizza.slices) {
+        if (!slice.ownerId || !slice.claimId) continue
+        const flavor = sliceFlavorId(pizza, slice.index)
+        if (!flavor) continue
+        const existing = claimsById.get(slice.claimId)
+        surviving.push({
+          id: slice.claimId,
+          ownerId: slice.ownerId,
+          flavor,
+          claimedAt: existing?.claimedAt ?? closedAt,
+        })
+      }
+    }
+    surviving.sort((a, b) => compareIds(a.id, b.id))
+    gathering.claims = surviving
+    gathering.firstClaimAt = computeFirstClaimAt(surviving)
   }
 
   if (orderedCandidates.length === 0 || candidateEaters.size < 3) {
@@ -312,6 +345,7 @@ function closeGathering(state: AppState, reason: 'deadline' | 'early'): void {
     gathering.status = 'CLOSED_NO_ORDER'
     gathering.closedAt = closedAt
     gathering.closeReason = reason
+    logCloseRepackAndClaims(0, failingPizzas.length + orderedCandidates.length)
     const money = calculateMoney(state)
     const message = fewEaters
       ? 'Не набралось 3 участников — договаривайтесь лично'
@@ -365,6 +399,7 @@ function closeGathering(state: AppState, reason: 'deadline' | 'early'): void {
   gathering.status = 'CLOSED_ORDER'
   gathering.closedAt = closedAt
   gathering.closeReason = reason
+  logCloseRepackAndClaims(orderedCandidates.length, failingPizzas.length)
   const money = calculateMoney(state)
 
   if (money.bankContributionKopecks > 0) {
@@ -533,62 +568,54 @@ export function reduce(original: AppState, event: AppEvent): ReduceResult {
       if (actor.status !== 'ACTIVE') {
         return fail('Вы вышли из сбора — сначала вернитесь в сбор')
       }
-      if (!getMenuPizza(event.flavor)) return fail('Неизвестный вкус')
-      const suitable = findFreeSliceForFlavor(state, event.flavor)
-      let pizza: Pizza
-      let sliceIndex: number
-      let created = false
-      if (suitable) {
-        pizza = suitable.pizza
-        sliceIndex = suitable.sliceIndex
-      } else {
-        const seq = state.gathering.nextPizzaSeq
-        const id = `p${String(seq).padStart(2, '0')}`
-        state.gathering.nextPizzaSeq = seq + 1
-        pizza = makePizza(id, event.flavor, event.flavor)
-        state.gathering.pizzas.push(pizza)
-        sliceIndex = 0
-        created = true
-      }
-      const slice = pizza.slices[sliceIndex]
-      if (!slice) return fail('Кусок не найден')
-      slice.ownerId = actor.id
-      const flavorLabel = flavorName(event.flavor)
+      const flavor = event.flavor
+      if (!getMenuPizza(flavor)) return fail('Неизвестный вкус')
+      const seq = state.gathering.nextClaimSeq
+      state.gathering.nextClaimSeq = seq + 1
+      const claimId = makeClaimId(seq)
+      state.gathering.claims.push({
+        id: claimId,
+        ownerId: actor.id,
+        flavor,
+        claimedAt: state.now,
+      })
+      syncFirstClaimAt(state)
+      repackState(state)
+      const location = findClaimLocation(state.gathering.pizzas, claimId)
+      const pizza = location ? findPizza(state, location.pizzaId) : undefined
+      const pizzaText = pizza ? formatPizzaLog(pizza) : 'пицца'
       return ok({
         kind: 'claim',
         personId: actor.id,
-        pizzaId: pizza.id,
-        text: created
-          ? `${actor.name}: взят кусок «${flavorLabel}» · создана пицца ${formatPizzaLog(pizza)} · ${formatKopecks(pizzaTotalKopecks(pizza))}`
-          : `${actor.name}: взят кусок ${sliceIndex + 1} «${flavorLabel}» — ${formatPizzaLog(pizza)}`,
+        pizzaId: location?.pizzaId,
+        text:
+          location && pizza
+            ? `${actor.name}: взят кусок «${flavorName(flavor)}» — ${pizzaText}, кусок ${location.sliceIndex + 1}`
+            : `${actor.name}: взят кусок «${flavorName(flavor)}»`,
       })
     }
 
-    case 'RELEASE_SLICE': {
+    case 'RELEASE_CLAIM': {
       const openError = requireOpen()
       if (openError) return fail(openError)
       const actor = findParticipant(state, state.actorId)
       if (!actor) return fail('Участник не найден')
-      const pizza = findPizza(state, event.pizzaId)
-      if (!pizza) return fail('Пицца не найдена')
-      if (pizza.status !== 'ACTIVE') return fail('Пицца отменена или уже в заказе')
-      const slice = pizza.slices[event.sliceIndex]
-      if (!slice) return fail('Кусок не найден')
-      if (!slice.ownerId) return fail('Кусок уже свободен')
-      if (slice.ownerId !== actor.id) return fail('Это чужой кусок')
-      slice.ownerId = null
-      const flavor = flavorName(sliceFlavorId(pizza, slice.index))
-      let text = `${actor.name}: освобождён кусок ${slice.index + 1} «${flavor}» — ${formatPizzaLog(pizza)}`
-      if (occupiedCount(pizza) === 0) {
-        const index = state.gathering.pizzas.findIndex((item) => item.id === pizza.id)
-        if (index >= 0) state.gathering.pizzas.splice(index, 1)
-        text += ' · пустая пицца убрана с доски'
-      }
+      const claim = state.gathering.claims.find((item) => item.id === event.claimId)
+      if (!claim) return fail('Заявка не найдена')
+      if (claim.ownerId !== actor.id) return fail('Это чужой кусок')
+      const oldLocation = findClaimLocation(state.gathering.pizzas, claim.id)
+      const oldPizza = oldLocation ? findPizza(state, oldLocation.pizzaId) : undefined
+      const flavor = flavorName(claim.flavor)
+      state.gathering.claims = state.gathering.claims.filter((item) => item.id !== event.claimId)
+      syncFirstClaimAt(state)
+      repackState(state)
       return ok({
         kind: 'release',
         personId: actor.id,
-        pizzaId: pizza.id,
-        text,
+        pizzaId: oldLocation?.pizzaId,
+        text: oldPizza
+          ? `${actor.name}: освобождён кусок «${flavor}» — ${formatPizzaLog(oldPizza)}`
+          : `${actor.name}: освобождён кусок «${flavor}»`,
       })
     }
 
@@ -597,17 +624,12 @@ export function reduce(original: AppState, event: AppEvent): ReduceResult {
       if (!actor) return fail('Участник не найден')
       if (actor.status === 'LEFT') return fail('Участник уже вышел из сбора')
       if (state.gathering.status === 'OPEN') {
-        let released = 0
-        for (const pizza of state.gathering.pizzas) {
-          if (pizza.status !== 'ACTIVE') continue
-          for (const slice of pizza.slices) {
-            if (slice.ownerId === actor.id) {
-              slice.ownerId = null
-              released += 1
-            }
-          }
-        }
-        const removedPizzas = removeEmptyActivePizzas(state)
+        const released = state.gathering.claims.filter((claim) => claim.ownerId === actor.id).length
+        state.gathering.claims = state.gathering.claims.filter(
+          (claim) => claim.ownerId !== actor.id,
+        )
+        syncFirstClaimAt(state)
+        repackState(state)
         actor.fallback = null
         actor.status = 'LEFT'
         return ok({
@@ -615,7 +637,7 @@ export function reduce(original: AppState, event: AppEvent): ReduceResult {
           personId: actor.id,
           text:
             released > 0
-              ? `${actor.name}: выход из сбора — освобождено кусков: ${released}${removedPizzas.length > 0 ? `, пустых пицц убрано: ${removedPizzas.length}` : ''}, фолбэк стёрт`
+              ? `${actor.name}: выход из сбора — освобождено кусков: ${released}, фолбэк стёрт`
               : `${actor.name}: выход из сбора — фолбэк стёрт`,
         })
       }
@@ -713,42 +735,6 @@ export function reduce(original: AppState, event: AppEvent): ReduceResult {
       })
     }
 
-    case 'SET_PIZZA_FLAVORS': {
-      const openError = requireOpen()
-      if (openError) return fail(openError)
-      const hostError = requireHost()
-      if (hostError) return fail(hostError)
-      const pizza = findPizza(state, event.pizzaId)
-      if (!pizza) return fail('Пицца не найдена')
-      if (pizza.status !== 'ACTIVE') return fail('Пицца уже отменена или в заказе')
-      const validation = validateFlavors(event.halfA, event.halfB)
-      if (!validation.ok) return fail(validation.error)
-      if (pizza.halfA === event.halfA && pizza.halfB === event.halfB) {
-        return { state, changed: lazyClosed }
-      }
-      const occupied = occupiedCount(pizza)
-      if (hasWholeOnlyFlavor(pizza) && occupied > 0) {
-        return fail('Гавайскую можно менять только пока пицца пуста')
-      }
-      if (hasWholeOnlyFlavor(event) && occupied > 0) {
-        return fail('Гавайскую можно выбрать только для пустой пиццы')
-      }
-      if (event.halfA !== pizza.halfA && halfOccupied(pizza, 'A') > 0) {
-        return fail('На левой половине уже есть куски — вкус заблокирован')
-      }
-      if (event.halfB !== pizza.halfB && halfOccupied(pizza, 'B') > 0) {
-        return fail('На правой половине уже есть куски — вкус заблокирован')
-      }
-      const oldLabel = formatPizzaLog(pizza)
-      pizza.halfA = event.halfA
-      pizza.halfB = event.halfB
-      return ok({
-        kind: 'host',
-        pizzaId: pizza.id,
-        text: `Хост изменил вкус: ${oldLabel} → ${formatPizzaLog(pizza)}`,
-      })
-    }
-
     case 'CANCEL_PIZZA': {
       const openError = requireOpen()
       if (openError) return fail(openError)
@@ -757,34 +743,25 @@ export function reduce(original: AppState, event: AppEvent): ReduceResult {
       const pizza = findPizza(state, event.pizzaId)
       if (!pizza) return fail('Пицца не найдена')
       if (pizza.status !== 'ACTIVE') return fail('Можно отменить только активную пиццу')
-      const released = releaseAllSlices(pizza)
-      pizza.status = 'CANCELLED'
-      pizza.cancelReason = 'host'
+      const label = formatPizzaLog(pizza)
+      const releaseIds = new Set<string>()
+      for (const slice of pizza.slices) {
+        if (slice.claimId) releaseIds.add(slice.claimId)
+      }
+      const released = releaseIds.size
+      state.gathering.claims = state.gathering.claims.filter(
+        (claim) => !releaseIds.has(claim.id),
+      )
+      syncFirstClaimAt(state)
+      repackState(state)
       return ok({
         kind: 'host',
         pizzaId: pizza.id,
         text:
           released > 0
-            ? `Хост отменил пиццу ${formatPizzaLog(pizza)} — освобождено кусков: ${released}`
-            : `Хост отменил пиццу ${formatPizzaLog(pizza)}`,
+            ? `Хост отменил пиццу ${label} — освобождено кусков: ${released}`
+            : `Хост отменил пиццу ${label}`,
       })
-    }
-
-    case 'REMOVE_PIZZA': {
-      const openError = requireOpen()
-      if (openError) return fail(openError)
-      const hostError = requireHost()
-      if (hostError) return fail(hostError)
-      const index = state.gathering.pizzas.findIndex((pizza) => pizza.id === event.pizzaId)
-      if (index < 0) return fail('Пицца не найдена')
-      const pizza = state.gathering.pizzas[index]
-      if (!pizza) return fail('Пицца не найдена')
-      if (pizza.status !== 'CANCELLED') {
-        return fail('Убрать можно только отменённую пиццу — активную сначала отмените')
-      }
-      const label = formatPizzaLog(pizza)
-      state.gathering.pizzas.splice(index, 1)
-      return ok({ kind: 'host', pizzaId: pizza.id, text: `Хост убрал пиццу ${label}` })
     }
 
     case 'EXTEND_DEADLINE': {
@@ -846,8 +823,11 @@ export function reduce(original: AppState, event: AppEvent): ReduceResult {
         deadline: event.deadline,
         closedAt: null,
         closeReason: null,
+        claims: [],
+        firstClaimAt: {},
+        nextClaimSeq: 1,
+        movedClaimIds: [],
         pizzas: [],
-        nextPizzaSeq: 1,
         nextLogSeq: 2,
         result: null,
         log: [

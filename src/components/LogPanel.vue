@@ -31,6 +31,7 @@ const kindLabel: Record<string, string> = {
   release: 'кусок',
   leave: 'участник',
   rejoin: 'участник',
+  repack: 'пересборка',
   fallback: 'фолбэк',
   'fallback-setting': 'фолбэк',
   host: 'хост',
@@ -50,7 +51,12 @@ const kindLabel: Record<string, string> = {
       <li v-for="entry in entries" :key="entry.id" class="log-item" :class="`log-item--${entry.kind}`">
         <span class="log-item__time">{{ timeText(entry.at) }}</span>
         <span class="log-item__kind">{{ kindLabel[entry.kind] ?? entry.kind }}</span>
-        <span class="log-item__text">{{ entry.text }}</span>
+        <span class="log-item__text">
+          {{ entry.text }}
+          <span v-if="entry.moves && entry.moves.length > 0" class="log-item__moves-count">
+            перемещений: {{ entry.moves.length }}
+          </span>
+        </span>
         <span v-if="entry.changes && entry.changes.length > 0" class="log-item__changes">
           <span v-for="change in entry.changes" :key="change.personId" class="delta-chip">
             {{ personName(change.personId) }} {{ deltaText(change.deltaKopecks) }}
@@ -106,7 +112,8 @@ const kindLabel: Record<string, string> = {
 .log-item--bank {
   background: #f2ecdf;
 }
-.log-item--fallback {
+.log-item--fallback,
+.log-item--repack {
   background: #fff4e1;
 }
 .log-item__time {
@@ -135,6 +142,17 @@ const kindLabel: Record<string, string> = {
   flex-wrap: wrap;
   gap: 3px;
   margin-top: 2px;
+}
+.log-item__moves-count {
+  display: inline-block;
+  margin-left: 4px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: #7a5310;
+  background: #f6e2ad;
+  border-radius: 999px;
+  padding: 1px 5px;
+  white-space: nowrap;
 }
 .delta-chip {
   font-size: 0.68rem;

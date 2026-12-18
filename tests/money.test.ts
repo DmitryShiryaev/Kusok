@@ -7,8 +7,6 @@ import {
 } from '../src/core/money'
 import { baseSliceKopecks, halfPriceKopecks, pizzaTotalKopecks } from '../src/core/menu'
 import {
-  apply,
-  as,
   baseState,
   claimSlices,
   closeEarly,
@@ -111,23 +109,17 @@ describe('деньги: сборка заказа', () => {
     expect(state.bank.totalKopecks).toBe(100)
   })
 
-  it('смешанные половины: автоматическая пицца, хост меняет пустую половину, 790 ₽ = 445 + 345', () => {
+  it('смешанные половины: каноническая пара 4+4, 790 ₽ = 445 + 345', () => {
     let state = baseState()
-    // первый кусок маргариты создаёт авто-пиццу p01 (целиком маргарита)
-    state = claimSlices(state, 'anya', 'margherita', 1)
-    expect(state.gathering.pizzas.find((p) => p.id === 'p01')?.halfB).toBe('margherita')
-    // правая половина занята (slice 0), левая пустая — хост делает её «Четыре сыра»
-    state = apply(as(state, state.hostId), {
-      type: 'SET_PIZZA_FLAVORS',
-      pizzaId: 'p01',
-      halfA: 'four_cheese',
-      halfB: 'margherita',
-    })
-    // дальше участники выбирают вкус из меню: куски попадают в подходящую смешанную p01
-    state = claimSlices(state, 'anya', 'four_cheese', 2)
-    state = claimSlices(state, 'borya', 'margherita', 2)
-    state = claimSlices(state, 'vera', 'four_cheese', 1)
+    // M4 + Fc4 → каноническая упаковка спаривает половины в одну смешанную пиццу 8/8
+    for (const actor of ['anya', 'borya', 'vera', 'dasha']) {
+      state = claimSlices(state, actor, 'margherita', 1)
+      state = claimSlices(state, actor, 'four_cheese', 1)
+    }
     expect(state.gathering.pizzas).toHaveLength(1)
+    const p01 = state.gathering.pizzas[0]!
+    expect(p01.halfA).toBe('four_cheese')
+    expect(p01.halfB).toBe('margherita')
 
     const live = money(state)
     expect(live.subtotalKopecks).toBe(79000)

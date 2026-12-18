@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import {
-  MENU,
   MIN_SLICES_TO_ORDER,
   SLICES_PER_PIZZA,
   baseSliceKopecks,
@@ -25,10 +24,8 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  (event: 'release', payload: { pizzaId: string; sliceIndex: number }): void
-  (event: 'set-flavors', payload: { pizzaId: string; halfA: string; halfB: string }): void
+  (event: 'release', payload: { claimId: string }): void
   (event: 'cancel-pizza', pizzaId: string): void
-  (event: 'remove-pizza', pizzaId: string): void
 }>()
 
 const confirmCancel = ref(false)
@@ -38,7 +35,11 @@ const occupied = computed(() => occupiedCount(props.pizza))
 const isReady = computed(
   () => props.pizza.status === 'ACTIVE' && occupied.value >= MIN_SLICES_TO_ORDER,
 )
-const isWhole = computed(() => props.pizza.halfA === props.pizza.halfB)
+const hasBothHalves = computed(() => props.pizza.halfA !== null && props.pizza.halfB !== null)
+const isWhole = computed(
+  () => props.pizza.halfA !== null && props.pizza.halfA === props.pizza.halfB,
+)
+const isSingleHalf = computed(() => !hasBothHalves.value)
 const totalKopecks = computed(() => pizzaTotalKopecks(props.pizza))
 const label = computed(() => pizzaLabel(props.pizza))
 
@@ -80,59 +81,38 @@ const occupancyMeta = computed(() => {
   if (pizzaStatus.value === 'CANCELLED') return `${occupied.value}/8 · не в заказе`
   if (pizzaStatus.value === 'ORDERED') return `${occupied.value}/8 · заказ отправлен`
   if (isReady.value) return `${occupied.value}/8 · набрана`
+  if (isSingleHalf.value) return `${occupied.value}/8 · одиночная половина`
   return `${occupied.value}/8 · до порога ${MIN_SLICES_TO_ORDER}`
 })
 
 const metaHint = computed(() => {
   if (!isOpen.value) return 'Сбор закрыт — изменения недоступны'
-  if (pizzaStatus.value === 'COLLECTING' && occupied.value > 0) {
+  if (pizzaStatus.value === 'COLLECTING') {
+    if (isSingleHalf.value) {
+      return 'Одиночная половина без пары: при закрытии не наберёт 6 и будет отменена; другой вкус может собрать пару при пересборке'
+    }
     const need = MIN_SLICES_TO_ORDER - occupied.value
-    return `Нужно ещё ${need} кус.${need === 1 ? '' : 'а'} до порога`
+    return `Пицце не хватает ${Math.max(0, need)} кусков до порога 6`
   }
   if (pizzaStatus.value === 'READY') return 'Пицца попадёт в заказ при закрытии'
-  if (pizzaStatus.value === 'COLLECTING') return 'Куски ещё никто не взял'
   return ''
 })
 
-const halfOccupied = computed(() => {
-  const countA = props.pizza.slices.filter(
-    (slice) => slice.index >= 4 && slice.ownerId !== null,
-  ).length
-  const countB = props.pizza.slices.filter(
-    (slice) => slice.index < 4 && slice.ownerId !== null,
-  ).length
-  return { A: countA, B: countB }
-})
-
-const isWholeOnly = computed(() => {
-  const a = getMenuPizza(props.pizza.halfA)
-  const b = getMenuPizza(props.pizza.halfB)
-  return Boolean((a && !a.half_allowed) || (b && !b.half_allowed))
-})
-
-const editable = computed(
-  () => props.isHost && isOpen.value && props.pizza.status === 'ACTIVE',
-)
-const wholeSelectDisabled = computed(() => !editable.value || occupied.value > 0)
-const leftSelectDisabled = computed(
-  () => !editable.value || isWholeOnly.value || halfOccupied.value.A > 0,
-)
-const rightSelectDisabled = computed(
-  () => !editable.value || isWholeOnly.value || halfOccupied.value.B > 0,
-)
-const wholeSelectValue = computed(() => (isWhole.value ? props.pizza.halfA : ''))
-const halfFlavors = computed(() => MENU.pizzas.filter((item) => item.half_allowed))
-
-function flavorName(flavorId: string): string {
+function flavorName(flavorId: string | null): string {
+  if (!flavorId) return 'пустая половина'
   return getMenuPizza(flavorId)?.name ?? flavorId
 }
 
-function isVegetarian(flavorId: string): boolean {
+function isVegetarian(flavorId: string | null): boolean {
+  if (!flavorId) return false
   return Boolean(getMenuPizza(flavorId)?.vegetarian)
 }
 
 const bothVegetarian = computed(
-  () => isVegetarian(props.pizza.halfA) && isVegetarian(props.pizza.halfB),
+  () =>
+    hasBothHalves.value &&
+    isVegetarian(props.pizza.halfA) &&
+    isVegetarian(props.pizza.halfB),
 )
 
 function sliceLabelForIndex(index: number): string {
@@ -159,6 +139,10 @@ function ownerFor(index: number) {
   return { id: person.id, name: person.name, color: person.color }
 }
 
+function claimIdFor(index: number): string | null {
+  return props.pizza.slices[index]?.claimId ?? null
+}
+
 function stateFor(index: number): SliceState {
   return sliceState(props.pizza, index)
 }
@@ -169,10 +153,19 @@ const seatsDisabled = computed(
 
 function seatDisabled(index: number): boolean {
   if (seatsDisabled.value) return true
+  const slice = props.pizza.slices[index]
+  if (!slice?.claimId) return true
   const state = stateFor(index)
   const owner = ownerFor(index)
   // Свободные куски занимаются через меню вкусов; на доске кликабелен только свой кусок (освободить).
   return !(state === 'CLAIMED' && owner?.id === props.state.actorId)
+}
+
+const movedClaimIds = computed(() => new Set(props.state.gathering.movedClaimIds))
+
+function isHighlighted(index: number): boolean {
+  const claimId = claimIdFor(index)
+  return Boolean(claimId && movedClaimIds.value.has(claimId))
 }
 
 const pizzaMoney = computed(() => props.money.pizzas[props.pizza.id] ?? null)
@@ -194,11 +187,14 @@ function effectiveSliceText(flavorId: string): string {
   return `${formatKopecks(baseSliceKopecks(flavorId))} (база)`
 }
 
-const uniqueFlavors = computed(() =>
-  props.pizza.halfA === props.pizza.halfB
-    ? [props.pizza.halfA]
-    : [props.pizza.halfA, props.pizza.halfB],
-)
+const uniqueFlavors = computed<string[]>(() => {
+  const list: string[] = []
+  if (props.pizza.halfA) list.push(props.pizza.halfA)
+  if (props.pizza.halfB && props.pizza.halfB !== props.pizza.halfA) {
+    list.push(props.pizza.halfB)
+  }
+  return list
+})
 
 const ringRadius = 96
 const ringCircumference = 2 * Math.PI * ringRadius
@@ -214,22 +210,6 @@ const thresholdPoint = computed(() => {
   }
 })
 
-function onWholeChange(event: Event) {
-  const value = (event.target as HTMLSelectElement).value
-  if (!value) return
-  emit('set-flavors', { pizzaId: props.pizza.id, halfA: value, halfB: value })
-}
-
-function onHalfChange(half: 'A' | 'B', event: Event) {
-  const value = (event.target as HTMLSelectElement).value
-  if (!value) return
-  if (half === 'A') {
-    emit('set-flavors', { pizzaId: props.pizza.id, halfA: value, halfB: props.pizza.halfB })
-  } else {
-    emit('set-flavors', { pizzaId: props.pizza.id, halfA: props.pizza.halfA, halfB: value })
-  }
-}
-
 function askCancel() {
   confirmCancel.value = true
 }
@@ -237,11 +217,6 @@ function askCancel() {
 function doCancel() {
   confirmCancel.value = false
   emit('cancel-pizza', props.pizza.id)
-}
-
-function doRemove() {
-  confirmCancel.value = false
-  emit('remove-pizza', props.pizza.id)
 }
 </script>
 
@@ -253,7 +228,10 @@ function doRemove() {
   >
     <header class="pizza-card__head">
       <div>
-        <h3 class="pizza-card__title">{{ label }}</h3>
+        <h3 class="pizza-card__title">
+          <span class="pizza-card__number">#{{ Number(pizza.id.replace(/\D/g, '')) || pizza.id }}</span>
+          {{ label }}
+        </h3>
         <div class="pizza-card__flavor-row">
           <template v-if="isWhole">
             <span class="flavor-chip">
@@ -265,20 +243,26 @@ function doRemove() {
                 role="img"
                 aria-label="Вегетарианская"
               >
-                <path
-                  d="M5 19c0-8 5-13 14-14-1 9-6 14-14 14Z"
-                  fill="#3e7b3a"
-                />
+                <path d="M5 19c0-8 5-13 14-14-1 9-6 14-14 14Z" fill="#3e7b3a" />
                 <path d="M5 19c3-5 7-8 12-10" fill="none" stroke="#e9f5e5" stroke-width="1.6" />
               </svg>
             </span>
-            <span v-if="halfOccupied.A + halfOccupied.B > 0" class="lock-chip" title="Вкус занятой половины заблокирован">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <rect x="6" y="11" width="12" height="9" rx="2" fill="currentColor" />
-                <path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3" fill="none" stroke="currentColor" stroke-width="2" />
+          </template>
+          <template v-else-if="isSingleHalf">
+            <span class="flavor-chip">
+              Левая: {{ flavorName(pizza.halfA) }}
+              <svg
+                v-if="isVegetarian(pizza.halfA)"
+                class="leaf-icon"
+                viewBox="0 0 24 24"
+                role="img"
+                aria-label="Вегетарианская половина"
+              >
+                <path d="M5 19c0-8 5-13 14-14-1 9-6 14-14 14Z" fill="#3e7b3a" />
+                <path d="M5 19c3-5 7-8 12-10" fill="none" stroke="#e9f5e5" stroke-width="1.6" />
               </svg>
-              вкус занят
             </span>
+            <span class="flavor-chip flavor-chip--empty">Правая: пустая половина</span>
           </template>
           <template v-else>
             <span class="flavor-chip">
@@ -290,18 +274,9 @@ function doRemove() {
                 role="img"
                 aria-label="Вегетарианская половина"
               >
-                <path
-                  d="M5 19c0-8 5-13 14-14-1 9-6 14-14 14Z"
-                  fill="#3e7b3a"
-                />
+                <path d="M5 19c0-8 5-13 14-14-1 9-6 14-14 14Z" fill="#3e7b3a" />
                 <path d="M5 19c3-5 7-8 12-10" fill="none" stroke="#e9f5e5" stroke-width="1.6" />
               </svg>
-              <span v-if="halfOccupied.A > 0" class="lock-chip lock-chip--inline" title="Половина заблокирована">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <rect x="6" y="11" width="12" height="9" rx="2" fill="currentColor" />
-                  <path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3" fill="none" stroke="currentColor" stroke-width="2" />
-                </svg>
-              </span>
             </span>
             <span class="flavor-chip">
               Правая: {{ flavorName(pizza.halfB) }}
@@ -312,18 +287,9 @@ function doRemove() {
                 role="img"
                 aria-label="Вегетарианская половина"
               >
-                <path
-                  d="M5 19c0-8 5-13 14-14-1 9-6 14-14 14Z"
-                  fill="#3e7b3a"
-                />
+                <path d="M5 19c0-8 5-13 14-14-1 9-6 14-14 14Z" fill="#3e7b3a" />
                 <path d="M5 19c3-5 7-8 12-10" fill="none" stroke="#e9f5e5" stroke-width="1.6" />
               </svg>
-              <span v-if="halfOccupied.B > 0" class="lock-chip lock-chip--inline" title="Половина заблокирована">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <rect x="6" y="11" width="12" height="9" rx="2" fill="currentColor" />
-                  <path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3" fill="none" stroke="currentColor" stroke-width="2" />
-                </svg>
-              </span>
             </span>
           </template>
           <span
@@ -366,7 +332,13 @@ function doRemove() {
             cy="100"
             :r="ringRadius"
             fill="none"
-            :stroke="pizzaStatus === 'CANCELLED' ? '#9a9188' : pizzaStatus === 'READY' || pizzaStatus === 'ORDERED' ? '#2e8049' : '#c9851b'"
+            :stroke="
+              pizzaStatus === 'CANCELLED'
+                ? '#9a9188'
+                : pizzaStatus === 'READY' || pizzaStatus === 'ORDERED'
+                  ? '#2e8049'
+                  : '#c9851b'
+            "
             stroke-width="3.2"
             stroke-linecap="round"
             :stroke-dasharray="ringDash"
@@ -385,6 +357,7 @@ function doRemove() {
           <SliceSeat
             v-for="index in SLICES_PER_PIZZA"
             :key="`${pizza.id}:${index - 1}`"
+            :claim-id="claimIdFor(index - 1)"
             :slice-number="index"
             :state="stateFor(index - 1)"
             :owner="ownerFor(index - 1)"
@@ -392,9 +365,10 @@ function doRemove() {
             :pizza-name="label"
             :is-own="ownerFor(index - 1)?.id === state.actorId"
             :disabled="seatDisabled(index - 1)"
+            :highlighted="isHighlighted(index - 1)"
             :x="seatPositions[index - 1]?.x ?? 95"
             :y="seatPositions[index - 1]?.y ?? 95"
-            @release="emit('release', { pizzaId: pizza.id, sliceIndex: index - 1 })"
+            @release="emit('release', { claimId: $event })"
           />
         </div>
       </div>
@@ -408,7 +382,10 @@ function doRemove() {
       </div>
       <p v-if="metaHint" class="pizza-meta__hint">{{ metaHint }}</p>
       <div class="pizza-meta__prices">
-        <span>пицца целиком: <strong>{{ formatKopecks(totalKopecks) }}</strong></span>
+        <span>
+          пицца целиком:
+          <strong>{{ formatKopecks(totalKopecks) }}</strong>
+        </span>
         <span
           v-for="flavorId in uniqueFlavors"
           :key="flavorId"
@@ -421,62 +398,24 @@ function doRemove() {
     </div>
 
     <div v-if="isHost && isOpen && pizza.status === 'ACTIVE'" class="pizza-host-edit">
-      <div class="pizza-host-edit__row">
-        <label class="field field--small">
-          <span>Пицца целиком</span>
-          <select
-            :value="wholeSelectValue"
-            :disabled="wholeSelectDisabled"
-            @change="onWholeChange"
-          >
-            <option v-if="!isWhole" value="" disabled>Разные половины</option>
-            <option
-              v-for="item in MENU.pizzas"
-              :key="item.id"
-              :value="item.id"
-              :disabled="!item.half_allowed && occupied > 0 && pizza.halfA !== item.id"
-            >
-              {{ item.name }}
-            </option>
-          </select>
-        </label>
-      </div>
-      <div class="pizza-host-edit__row">
-        <label class="field field--small">
-          <span>Левая половина</span>
-          <select
-            :value="pizza.halfA"
-            :disabled="leftSelectDisabled"
-            @change="onHalfChange('A', $event)"
-          >
-            <option v-for="item in halfFlavors" :key="item.id" :value="item.id">
-              {{ item.name }}
-            </option>
-          </select>
-        </label>
-        <label class="field field--small">
-          <span>Правая половина</span>
-          <select
-            :value="pizza.halfB"
-            :disabled="rightSelectDisabled"
-            @change="onHalfChange('B', $event)"
-          >
-            <option v-for="item in halfFlavors" :key="item.id" :value="item.id">
-              {{ item.name }}
-            </option>
-          </select>
-        </label>
-      </div>
+      <p class="pizza-host-edit__note">
+        Вкусы и упаковку назначает система. Отмена пиццы освободит её куски и пересоберёт доску.
+      </p>
       <div class="pizza-host-edit__actions">
         <button type="button" class="btn btn--ghost btn--small" @click="askCancel">
           Отменить пиццу
         </button>
       </div>
-      <div v-if="confirmCancel" class="confirm-box" role="alertdialog" aria-label="Подтверждение отмены пиццы">
+      <div
+        v-if="confirmCancel"
+        class="confirm-box"
+        role="alertdialog"
+        aria-label="Подтверждение отмены пиццы"
+      >
         <p>
           Отменить «{{ label }}»?
           <strong v-if="occupied > 0">
-            Это освободит {{ occupied }} кус. и уведомит держателей.
+            Это освободит {{ occupied }} кус. и пересоберёт оставшуюся доску.
           </strong>
         </p>
         <div class="confirm-box__actions">
@@ -488,12 +427,6 @@ function doRemove() {
           </button>
         </div>
       </div>
-    </div>
-
-    <div v-if="isHost && isOpen && pizza.status === 'CANCELLED'" class="pizza-host-edit">
-      <button type="button" class="btn btn--ghost btn--small" @click="doRemove">
-        Убрать отменённую
-      </button>
     </div>
   </article>
 </template>
@@ -529,6 +462,10 @@ function doRemove() {
   font-size: 1rem;
   line-height: 1.25;
 }
+.pizza-card__number {
+  color: #8a4a22;
+  font-weight: 800;
+}
 .pizza-card__flavor-row {
   display: flex;
   flex-wrap: wrap;
@@ -546,6 +483,11 @@ function doRemove() {
   border-radius: 999px;
   padding: 2px 7px;
 }
+.flavor-chip--empty {
+  background: #ece7df;
+  color: #665d53;
+  font-style: italic;
+}
 .leaf-icon {
   width: 13px;
   height: 13px;
@@ -558,24 +500,6 @@ function doRemove() {
   color: #2e6b35;
   font-size: 0.72rem;
   font-weight: 600;
-}
-.lock-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  color: #7a5c16;
-  font-size: 0.72rem;
-  background: #fbefd2;
-  border-radius: 999px;
-  padding: 1px 6px;
-}
-.lock-chip--inline {
-  background: transparent;
-  padding: 0;
-}
-.lock-chip svg {
-  width: 11px;
-  height: 11px;
 }
 .pizza-status {
   flex: none;
@@ -670,40 +594,16 @@ function doRemove() {
   flex-direction: column;
   gap: 8px;
 }
-.pizza-host-edit__row {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 6px;
-}
-.pizza-host-edit__row:has(> * + *) {
-  grid-template-columns: 1fr 1fr;
+.pizza-host-edit__note {
+  margin: 0;
+  font-size: 0.72rem;
+  color: #5f5448;
+  line-height: 1.35;
 }
 .pizza-host-edit__actions {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-}
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  font-size: 0.72rem;
-  color: #6a5f53;
-  min-width: 0;
-}
-.field--small select {
-  width: 100%;
-  min-height: 36px;
-  border-radius: 8px;
-  border: 1px solid #d6cbbc;
-  background: #fff;
-  padding: 4px 6px;
-  font: inherit;
-  color: #2b2118;
-}
-.field--small select:disabled {
-  background: #f0ebe2;
-  color: #8b8073;
 }
 .confirm-box {
   background: #fff4e6;

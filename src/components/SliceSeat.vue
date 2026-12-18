@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import type { SliceState } from '../core/types'
 
 const props = defineProps<{
+  claimId: string | null
   sliceNumber: number
   state: SliceState
   owner: { id: string; name: string; color: string } | null
@@ -10,12 +11,13 @@ const props = defineProps<{
   pizzaName: string
   isOwn: boolean
   disabled: boolean
+  highlighted: boolean
   x: number
   y: number
 }>()
 
 const emit = defineEmits<{
-  (event: 'release'): void
+  (event: 'release', claimId: string): void
 }>()
 
 const initials = computed(() => {
@@ -61,8 +63,8 @@ const buttonStyle = computed<Record<string, string>>(() => {
 
 function onClick() {
   if (props.disabled) return
-  if (props.state === 'CLAIMED' && props.isOwn) {
-    emit('release')
+  if (props.state === 'CLAIMED' && props.isOwn && props.claimId) {
+    emit('release', props.claimId)
   }
 }
 </script>
@@ -73,7 +75,11 @@ function onClick() {
     class="slice-seat"
     :class="[
       `slice-seat--${state.toLowerCase()}`,
-      { 'slice-seat--own': isOwn && state === 'CLAIMED', 'slice-seat--disabled': disabled },
+      {
+        'slice-seat--own': isOwn && state === 'CLAIMED',
+        'slice-seat--disabled': disabled,
+        'slice-seat--moved': highlighted,
+      },
     ]"
     :style="buttonStyle"
     :disabled="disabled"
@@ -146,6 +152,27 @@ function onClick() {
   box-shadow:
     0 0 0 2px #fff,
     0 2px 6px rgba(0, 0, 0, 0.35);
+}
+.slice-seat--moved {
+  box-shadow:
+    0 0 0 3px #f2b632,
+    0 0 0 5px rgba(31, 26, 23, 0.65),
+    0 2px 7px rgba(0, 0, 0, 0.35);
+  animation: seat-moved-pulse 1.3s ease-in-out infinite;
+}
+@keyframes seat-moved-pulse {
+  0%,
+  100% {
+    filter: brightness(1);
+  }
+  50% {
+    filter: brightness(1.15);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .slice-seat--moved {
+    animation: none;
+  }
 }
 .slice-seat--owned-by-other {
   cursor: pointer;

@@ -31,7 +31,7 @@ export function createInitialState(
   const nowIsoMinute = 60 * 60 * 1000
 
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     now,
     actorId: hostId,
     hostId,
@@ -45,8 +45,11 @@ export function createInitialState(
       deadline: now + nowIsoMinute,
       closedAt: null,
       closeReason: null,
+      claims: [],
+      firstClaimAt: {},
+      nextClaimSeq: 1,
+      movedClaimIds: [],
       pizzas: [],
-      nextPizzaSeq: 1,
       nextLogSeq: 2,
       result: null,
       log: [
@@ -54,7 +57,7 @@ export function createInitialState(
           id: 1,
           at: now,
           kind: 'host',
-          text: `Демо-сбор создан: Аня — хост, дедлайн через 60 минут. Скидки: ${discountHint}. Кусок выбирается вкусом из меню — пицца появится сама.`,
+          text: `Демо-сбор создан: Аня — хост, дедлайн через 60 минут. Скидки: ${discountHint}. Кусок выбирается вкусом из меню — доска собирается канонически из спроса.`,
         },
       ],
     },

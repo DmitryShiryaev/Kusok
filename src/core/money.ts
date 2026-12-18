@@ -85,6 +85,24 @@ export function discountPercentFor(pizzaCount: number, menu: Menu = MENU): numbe
   return percent
 }
 
+export function emptyMoneyBreakdown(): MoneyBreakdown {
+  return {
+    orderedPizzaIds: [],
+    pizzas: {},
+    subtotalKopecks: 0,
+    discountPercent: 0,
+    discountKopecks: 0,
+    pizzasAfterDiscountKopecks: 0,
+    deliveryTotalKopecks: 0,
+    deliveryByPerson: {},
+    invoiceKopecks: 0,
+    eaters: [],
+    persons: {},
+    sumPayableKopecks: 0,
+    bankContributionKopecks: 0,
+  }
+}
+
 function emptyPerson(personId: PersonId): PersonBreakdown {
   return {
     personId,
@@ -138,15 +156,14 @@ export function calculateMoney(state: AppState, menu: Menu = MENU): MoneyBreakdo
   for (const pizza of selected) {
     const pizzaTotal = pizzaTotalKopecks(pizza, menu)
     const discounted = pizzaAllocation[pizza.id] ?? 0
-    const baseByFlavor: Record<string, number> = {
-      [pizza.halfA]: baseSliceKopecks(pizza.halfA, menu),
-      [pizza.halfB]: baseSliceKopecks(pizza.halfB, menu),
-    }
+    const baseByFlavor: Record<string, number> = {}
+    if (pizza.halfA) baseByFlavor[pizza.halfA] = baseSliceKopecks(pizza.halfA, menu)
+    if (pizza.halfB) baseByFlavor[pizza.halfB] = baseSliceKopecks(pizza.halfB, menu)
 
     const rawCharges = pizza.slices
-      .filter((slice) => slice.ownerId !== null)
+      .filter((slice) => slice.ownerId !== null && sliceFlavorId(pizza, slice.index) !== null)
       .map((slice) => {
-        const flavorId = sliceFlavorId(pizza, slice.index)
+        const flavorId = sliceFlavorId(pizza, slice.index) as string
         const base = baseSliceKopecks(flavorId, menu)
         return {
           sliceId: sliceId(pizza.id, slice.index),

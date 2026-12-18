@@ -66,7 +66,7 @@ describe('время и дедлайн', () => {
     expect(result.state.gathering.result).not.toBeNull()
     const p01 = result.state.gathering.pizzas.find((p) => p.id === 'p01')
     expect(p01?.slices.filter((slice) => slice.ownerId !== null)).toHaveLength(6)
-    expect(p01?.slices[6]?.ownerId).toBeNull()
+    expect(result.state.gathering.claims).toHaveLength(6)
   })
 
   it('досрочное закрытие хостом: reason early, куски заморожены', () => {

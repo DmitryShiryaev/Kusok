@@ -53,17 +53,35 @@ export interface Participant {
   custom?: boolean
 }
 
+export interface Claim {
+  id: string
+  ownerId: PersonId
+  flavor: FlavorId
+  claimedAt: number
+}
+
+export interface RepackMove {
+  claimId: string
+  ownerId: PersonId
+  flavor: FlavorId
+  fromPizzaId: PizzaId | null
+  fromSliceIndex: number | null
+  toPizzaId: PizzaId
+  toSliceIndex: number
+}
+
 export interface Slice {
   index: number
   ownerId: PersonId | null
+  claimId?: string | null
 }
 
-export type CancelReason = 'host' | 'underfilled' | 'no_order'
+export type CancelReason = 'underfilled' | 'no_order'
 
 export interface Pizza {
   id: PizzaId
-  halfA: FlavorId
-  halfB: FlavorId
+  halfA: FlavorId | null
+  halfB: FlavorId | null
   status: PizzaStatus
   cancelReason?: CancelReason
   slices: Slice[]
@@ -79,6 +97,7 @@ export type LogKind =
   | 'release'
   | 'leave'
   | 'rejoin'
+  | 'repack'
   | 'fallback'
   | 'fallback-setting'
   | 'host'
@@ -94,6 +113,7 @@ export interface LogEntry {
   personId?: PersonId
   pizzaId?: PizzaId
   changes?: PriceChange[]
+  moves?: RepackMove[]
 }
 
 export interface SliceCharge {
@@ -170,8 +190,11 @@ export interface Gathering {
   deadline: number
   closedAt: number | null
   closeReason: CloseReason | null
+  claims: Claim[]
+  firstClaimAt: Record<FlavorId, number>
+  nextClaimSeq: number
+  movedClaimIds: string[]
   pizzas: Pizza[]
-  nextPizzaSeq: number
   nextLogSeq: number
   result: CloseResult | null
   log: LogEntry[]
@@ -190,7 +213,7 @@ export interface Bank {
 }
 
 export interface AppState {
-  schemaVersion: 2
+  schemaVersion: 3
   now: number
   actorId: PersonId
   hostId: PersonId
@@ -206,14 +229,12 @@ export type AppEvent =
   | { type: 'SET_TIME'; to: number }
   | { type: 'TICK' }
   | { type: 'CLAIM_FLAVOR_SLICE'; flavor: FlavorId }
-  | { type: 'RELEASE_SLICE'; pizzaId: PizzaId; sliceIndex: number }
+  | { type: 'RELEASE_CLAIM'; claimId: string }
   | { type: 'LEAVE' }
   | { type: 'REJOIN' }
   | { type: 'SET_FALLBACK'; fromFlavor: FlavorId | null; toFlavor?: FlavorId | null }
   | { type: 'ADD_PARTICIPANT'; name: string }
-  | { type: 'SET_PIZZA_FLAVORS'; pizzaId: PizzaId; halfA: FlavorId; halfB: FlavorId }
   | { type: 'CANCEL_PIZZA'; pizzaId: PizzaId }
-  | { type: 'REMOVE_PIZZA'; pizzaId: PizzaId }
   | { type: 'EXTEND_DEADLINE'; deadline: number }
   | { type: 'CLOSE_EARLY' }
   | { type: 'CREATE_GATHERING'; deadline: number }

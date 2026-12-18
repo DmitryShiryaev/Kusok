@@ -2,8 +2,8 @@
 import { computed, useId } from 'vue'
 
 const props = defineProps<{
-  halfA: string
-  halfB: string
+  halfA: string | null
+  halfB: string | null
   cancelled?: boolean
   seed: string
 }>()
@@ -295,17 +295,22 @@ function buildGroup(
   return group
 }
 
-const isWhole = computed(() => props.halfA === props.halfB)
+const isWhole = computed(
+  () => props.halfA !== null && props.halfA === props.halfB,
+)
+const hasBothHalves = computed(() => props.halfA !== null && props.halfB !== null)
 
 const groups = computed<GroupArt[]>(() => {
-  if (isWhole.value) {
-    return [buildGroup(props.halfA, 'whole', `${props.seed}:${props.halfA}`)]
+  const a = props.halfA
+  const b = props.halfB
+  if (a !== null && isWhole.value) {
+    return [buildGroup(a, 'whole', `${props.seed}:${a}`)]
   }
   // Seed зависит только от pizzaId + halfFlavor: смена одной половины не двигает топпинги соседней.
-  return [
-    buildGroup(props.halfA, 'left', `${props.seed}:${props.halfA}`),
-    buildGroup(props.halfB, 'right', `${props.seed}:${props.halfB}`),
-  ]
+  const result: GroupArt[] = []
+  if (a !== null) result.push(buildGroup(a, 'left', `${props.seed}:${a}`))
+  if (b !== null) result.push(buildGroup(b, 'right', `${props.seed}:${b}`))
+  return result
 })
 
 function clipFor(side: GroupArt['side']): string {
@@ -459,16 +464,27 @@ const sliceAngles = [-90, -45, 0, 45, 90, 135, 180, 225]
       </g>
       </g>
 
-      <!-- разделитель только для разных половин -->
-      <line
-        v-if="!isWhole"
-        x1="100"
-        y1="18"
-        x2="100"
-        y2="182"
-        stroke="rgba(0, 0, 0, .22)"
-        stroke-width="1.4"
-      />
+      <!-- одиночная половина: вторая половина пустая (без соуса/топпингов) -->
+      <g v-if="hasBothHalves && !isWhole">
+        <line
+          x1="100"
+          y1="18"
+          x2="100"
+          y2="182"
+          stroke="rgba(0, 0, 0, .22)"
+          stroke-width="1.4"
+        />
+      </g>
+      <text
+        v-if="!hasBothHalves"
+        x="150"
+        y="104"
+        text-anchor="middle"
+        font-size="10"
+        fill="rgba(36, 27, 18, 0.55)"
+      >
+        пусто
+      </text>
 
       <!-- линии нарезки: 8 радиальных -->
       <line

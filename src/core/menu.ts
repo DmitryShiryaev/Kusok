@@ -18,7 +18,8 @@ export function wholePriceKopecks(flavorId: string, menu: Menu = MENU): number {
   return pizza.price * 100
 }
 
-export function halfPriceKopecks(flavorId: string, menu: Menu = MENU): number {
+export function halfPriceKopecks(flavorId: string | null, menu: Menu = MENU): number {
+  if (!flavorId) return 0
   return Math.floor(wholePriceKopecks(flavorId, menu) / 2)
 }
 
@@ -35,7 +36,10 @@ export function pizzaTotalKopecks(pizza: Pick<Pizza, 'halfA' | 'halfB'>, menu: M
  * Индексы 0..3 — правая половина (halfB), 4..7 — левая (halfA).
  * По часовой стрелке от верхнего правого сектора.
  */
-export function sliceFlavorId(pizza: Pick<Pizza, 'halfA' | 'halfB'>, sliceIndex: number): string {
+export function sliceFlavorId(
+  pizza: Pick<Pizza, 'halfA' | 'halfB'>,
+  sliceIndex: number,
+): string | null {
   return sliceIndex >= 4 ? pizza.halfA : pizza.halfB
 }
 
@@ -60,10 +64,26 @@ export function sliceState(pizza: Pizza, sliceIndex: number): SliceState {
 }
 
 export function validateFlavors(
-  halfA: string,
-  halfB: string,
+  halfA: string | null,
+  halfB: string | null,
   menu: Menu = MENU,
 ): { ok: true } | { ok: false; error: string } {
+  if (halfA === null && halfB === null) {
+    return { ok: false, error: 'У пиццы нет ни одной половины' }
+  }
+  if (halfA === null || halfB === null) {
+    const single = halfA !== null ? halfA : halfB
+    if (single === null) return { ok: false, error: 'У пиццы нет ни одной половины' }
+    const pizza = getMenuPizza(single, menu)
+    if (!pizza) return { ok: false, error: 'Неизвестный вкус' }
+    if (!pizza.half_allowed) {
+      return { ok: false, error: 'Гавайская только целиком — половинкой нельзя' }
+    }
+    if (halfA === null) {
+      return { ok: false, error: 'Одиночная половина должна быть левой (halfA)' }
+    }
+    return { ok: true }
+  }
   const a = getMenuPizza(halfA, menu)
   const b = getMenuPizza(halfB, menu)
   if (!a || !b) {
@@ -76,9 +96,12 @@ export function validateFlavors(
 }
 
 export function pizzaLabel(pizza: Pick<Pizza, 'halfA' | 'halfB'>, menu: Menu = MENU): string {
-  const a = getMenuPizza(pizza.halfA, menu)?.name ?? pizza.halfA
-  const b = getMenuPizza(pizza.halfB, menu)?.name ?? pizza.halfB
-  return pizza.halfA === pizza.halfB ? a : `${a} / ${b}`
+  const a = pizza.halfA ? (getMenuPizza(pizza.halfA, menu)?.name ?? pizza.halfA) : null
+  const b = pizza.halfB ? (getMenuPizza(pizza.halfB, menu)?.name ?? pizza.halfB) : null
+  if (a && b) return pizza.halfA === pizza.halfB ? a : `${a} / ${b}`
+  if (a) return `${a} · пустая вторая половина`
+  if (b) return `пустая первая половина · ${b}`
+  return 'пустая пицца'
 }
 
 export function isPizzaReady(pizza: Pick<Pizza, 'status' | 'slices'>): boolean {

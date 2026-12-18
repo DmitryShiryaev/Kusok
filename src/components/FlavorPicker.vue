@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { formatKopecks } from '../core/format'
 import { MENU, baseSliceKopecks, getMenuPizza, pizzaLabel, sliceFlavorId } from '../core/menu'
+import { previewFlavorPizzaNumber } from '../core/packing'
 import type { AppState } from '../core/types'
 
 const props = defineProps<{
@@ -10,7 +11,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (event: 'claim-flavor', flavor: string): void
-  (event: 'release-slice', payload: { pizzaId: string; sliceIndex: number }): void
+  (event: 'release-claim', claimId: string): void
 }>()
 
 const isOpen = computed(() => props.state.gathering.status === 'OPEN')
@@ -19,29 +20,43 @@ const actor = computed(
 )
 const canClaim = computed(() => isOpen.value && actor.value?.status === 'ACTIVE')
 
+const destinations = computed<Record<string, number | null>>(() => {
+  const result: Record<string, number | null> = {}
+  for (const item of MENU.pizzas) {
+    result[item.id] = canClaim.value ? previewFlavorPizzaNumber(props.state, item.id) : null
+  }
+  return result
+})
+
 interface MySlice {
   key: string
+  claimId: string
   flavorName: string
   pizzaName: string
   pizzaId: string
   sliceNumber: number
+  moved: boolean
 }
 
 const mySlices = computed<MySlice[]>(() => {
   const person = actor.value
   if (!person || !isOpen.value) return []
   const list: MySlice[] = []
+  const moved = new Set(props.state.gathering.movedClaimIds)
   for (const pizza of props.state.gathering.pizzas) {
     if (pizza.status !== 'ACTIVE') continue
     for (const slice of pizza.slices) {
-      if (slice.ownerId !== person.id) continue
+      if (slice.ownerId !== person.id || !slice.claimId) continue
       const flavorId = sliceFlavorId(pizza, slice.index)
+      if (!flavorId) continue
       list.push({
-        key: `${pizza.id}:${slice.index}`,
+        key: slice.claimId,
+        claimId: slice.claimId,
         flavorName: getMenuPizza(flavorId)?.name ?? flavorId,
         pizzaName: pizzaLabel(pizza),
         pizzaId: pizza.id,
         sliceNumber: slice.index + 1,
+        moved: moved.has(slice.claimId),
       })
     }
   }
@@ -57,8 +72,8 @@ function claimFlavor(flavorId: string) {
   emit('claim-flavor', flavorId)
 }
 
-function releaseSlice(item: MySlice) {
-  emit('release-slice', { pizzaId: item.pizzaId, sliceIndex: item.sliceNumber - 1 })
+function releaseClaim(claimId: string) {
+  emit('release-claim', claimId)
 }
 </script>
 
@@ -71,9 +86,9 @@ function releaseSlice(item: MySlice) {
           <span v-if="actor" class="flavor-picker__actor">— сейчас я {{ actor.name }}</span>
         </h2>
         <p class="flavor-picker__hint">
-          Выберите вкус из меню: кусок попадёт в подходящую активную пиццу со свободным куском этого
-          вкуса, а если такой нет или места кончились — пицца создастся сама. Доска строится из
-          выбранных кусков.
+          Выберите вкус из меню: заявка попадёт в каноническую упаковку доски, посчитанную из спроса
+          по вкусам. Доска пересобирается сама, порядок кликов не важен; перемещённые куски
+          подсвечиваются.
         </p>
       </div>
       <span v-if="mySlices.length > 0" class="flavor-picker__count">
@@ -113,6 +128,12 @@ function releaseSlice(item: MySlice) {
           кусок {{ formatKopecks(baseSliceKopecks(item.id)) }}
           <span class="flavor-btn__plus" aria-hidden="true">+</span>
         </span>
+        <span v-if="canClaim && destinations[item.id]" class="flavor-btn__dest">
+          уйдёт в пиццу #{{ destinations[item.id] }}
+        </span>
+        <span v-else-if="!canClaim" class="flavor-btn__dest flavor-btn__dest--muted">
+          выбор недоступен
+        </span>
       </button>
     </div>
 
@@ -129,16 +150,22 @@ function releaseSlice(item: MySlice) {
         Вы ещё не взяли ни одного куска. Нажмите на вкус выше — пицца появится на доске сама.
       </p>
       <ul v-else class="my-slices__list">
-        <li v-for="item in mySlices" :key="item.key" class="my-slice">
+        <li
+          v-for="item in mySlices"
+          :key="item.key"
+          class="my-slice"
+          :class="{ 'my-slice--moved': item.moved }"
+        >
           <span>
             <strong>{{ item.flavorName }}</strong>
             · {{ item.pizzaName }} ({{ item.pizzaId }}), кусок {{ item.sliceNumber }}
+            <span v-if="item.moved" class="my-slice__moved">перемещён</span>
           </span>
           <button
             type="button"
             class="btn btn--ghost btn--small"
             :aria-label="`Освободить кусок: ${item.flavorName}, ${item.pizzaName}`"
-            @click="releaseSlice(item)"
+            @click="releaseClaim(item.claimId)"
           >
             Освободить
           </button>
@@ -261,6 +288,19 @@ function releaseSlice(item: MySlice) {
   font-weight: 700;
   line-height: 1;
 }
+.flavor-btn__dest {
+  font-size: 0.68rem;
+  color: #5b4720;
+  background: #f6ecd8;
+  border-radius: 6px;
+  padding: 2px 5px;
+  align-self: flex-start;
+}
+.flavor-btn__dest--muted {
+  color: #5f5448;
+  background: transparent;
+  padding: 2px 0;
+}
 .flavor-picker__notice {
   font-size: 0.78rem;
   background: #fff2e3;
@@ -305,5 +345,19 @@ function releaseSlice(item: MySlice) {
 .my-slice .btn {
   min-height: 44px;
   padding-block: 8px;
+}
+.my-slice--moved {
+  border-color: #d29a2f;
+  background: #fff7e6;
+}
+.my-slice__moved {
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: #7a5310;
+  background: #f6e2ad;
+  border-radius: 999px;
+  padding: 1px 5px;
+  margin-left: 4px;
+  white-space: nowrap;
 }
 </style>

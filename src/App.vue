@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
-import { calculateMoney } from './core/money'
+import { calculateMoney, emptyMoneyBreakdown } from './core/money'
 import { formatKopecks, formatKopecksExact } from './core/format'
 import { pizzaLabel } from './core/menu'
 import type { AppEvent, AppState, MoneyBreakdown } from './core/types'
@@ -72,31 +72,7 @@ const actor = computed(() =>
 )
 const money = computed<MoneyBreakdown>(() => {
   const current = state.value
-  if (!current) {
-    return calculateMoney({
-      schemaVersion: 2,
-      now: 0,
-      actorId: '',
-      hostId: '',
-      participants: [],
-      nextParticipantSeq: 1,
-      nextGatheringSeq: 1,
-      gathering: {
-        id: '',
-        status: 'CLOSED_NO_ORDER',
-        createdAt: 0,
-        deadline: 0,
-        closedAt: null,
-        closeReason: null,
-        pizzas: [],
-        nextPizzaSeq: 1,
-        nextLogSeq: 1,
-        result: null,
-        log: [],
-      },
-      bank: { totalKopecks: 0, contributions: [] },
-    })
-  }
+  if (!current) return emptyMoneyBreakdown()
   if (current.gathering.result) return current.gathering.result.money
   return calculateMoney(current)
 })
@@ -291,7 +267,7 @@ async function copySummary() {
     <FlavorPicker
       :state="state"
       @claim-flavor="claimFlavor"
-      @release-slice="dispatch({ type: 'RELEASE_SLICE', pizzaId: $event.pizzaId, sliceIndex: $event.sliceIndex })"
+      @release-claim="dispatch({ type: 'RELEASE_CLAIM', claimId: $event })"
     />
 
     <HostPanel
@@ -309,9 +285,9 @@ async function copySummary() {
         <div class="section-head">
           <h2 id="pizzas-title">Пиццы {{ state.gathering.pizzas.length ? `(${state.gathering.pizzas.length})` : '' }}</h2>
           <p>
-            Доска строится сама из выбранных кусков: вкус выбирается выше, кусок попадает в
-            подходящую пиццу или создаёт новую. Свой кусок на доске можно освободить нажатием.
-            Пицца уходит в заказ, если набрала 6 из 8 кусков.
+            Доска всегда показывает каноническую упаковку из спроса по вкусам и пересобирается при
+            каждом выборе/освобождении куска — порядок кликов не влияет на набор пицц. Свой кусок на
+            доске можно освободить нажатием; в заказ уходят все пиццы с 6 из 8 кусков.
           </p>
           <p v-if="actor?.status === 'LEFT'" class="section-warning">
             Вы вышли из сбора: куски брать нельзя, пока не вернётесь.
@@ -326,16 +302,14 @@ async function copySummary() {
             :state="state"
             :money="money"
             :is-host="isHost"
-            @release="dispatch({ type: 'RELEASE_SLICE', pizzaId: $event.pizzaId, sliceIndex: $event.sliceIndex })"
-            @set-flavors="dispatch({ type: 'SET_PIZZA_FLAVORS', pizzaId: $event.pizzaId, halfA: $event.halfA, halfB: $event.halfB })"
+            @release="dispatch({ type: 'RELEASE_CLAIM', claimId: $event.claimId })"
             @cancel-pizza="dispatch({ type: 'CANCEL_PIZZA', pizzaId: $event })"
-            @remove-pizza="dispatch({ type: 'REMOVE_PIZZA', pizzaId: $event })"
           />
         </div>
         <div v-else class="empty-pizzas card">
           <p>
-            На доске пока нет пицц. Выберите вкус куска в блоке «Взять кусок» — подходящая пицца
-            появится автоматически.
+            На доске пока нет пицц. Выберите вкус куска в блоке «Взять кусок» — каноническая
+            упаковка появится автоматически.
           </p>
         </div>
       </section>

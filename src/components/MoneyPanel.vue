@@ -51,9 +51,11 @@ const rows = computed<PersonRow[]>(() => {
         const occupied = pizza.slices.filter((slice) => slice.ownerId !== null).length
         for (const slice of pizza.slices) {
           if (slice.ownerId !== participant.id) continue
+          const flavorId = sliceFlavorId(pizza, slice.index)
+          if (!flavorId) continue
           pendingSlices.push({
             key: `${pizza.id}:${slice.index}`,
-            flavorName: flavorName(sliceFlavorId(pizza, slice.index)),
+            flavorName: flavorName(flavorId),
             pizzaName: `${pizzaLabel(pizza)} (${pizza.id})`,
             sliceNumber: slice.index + 1,
             occupied,

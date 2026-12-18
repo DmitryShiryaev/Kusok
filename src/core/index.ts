@@ -1,6 +1,7 @@
 export * from './types'
 export * from './menu'
 export * from './money'
+export * from './packing'
 export * from './defaultState'
 export * from './validation'
 export * from './format'

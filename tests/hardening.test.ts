@@ -65,14 +65,16 @@ describe('ленивое закрытие и новый сбор', () => {
 })
 
 describe('логи и причины отмены', () => {
-  it('отмена хостом ставит cancelReason=host, недобор — underfilled', () => {
+  it('отмена хостом освобождает заявки и пересобирает доску; недобор — underfilled', () => {
     let state = claimSlices(baseState(), 'anya', 'margherita', 1)
     state = apply(as(state, state.hostId), { type: 'CANCEL_PIZZA', pizzaId: 'p01' })
-    expect(state.gathering.pizzas.find((p) => p.id === 'p01')?.cancelReason).toBe('host')
-    state = claimSlices(state, 'anya', 'margherita', 1) // p02, т.к. p01 отменена
+    expect(state.gathering.claims).toHaveLength(0)
+    expect(state.gathering.pizzas).toHaveLength(0)
+    state = claimSlices(state, 'anya', 'margherita', 1)
     state = closeEarly(state)
-    expect(state.gathering.pizzas.find((p) => p.id === 'p01')?.cancelReason).toBe('host')
-    expect(state.gathering.pizzas.find((p) => p.id === 'p02')?.cancelReason).toBe('underfilled')
+    const p01 = state.gathering.pizzas.find((p) => p.id === 'p01')
+    expect(p01?.status).toBe('CANCELLED')
+    expect(p01?.cancelReason).toBe('underfilled')
   })
 
   it('NO_ORDER логирует скидку 5% → 0% и дельты сумм', () => {

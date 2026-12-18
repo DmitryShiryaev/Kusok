@@ -45,13 +45,20 @@ export function claimSlices(
   return next
 }
 
+export function releaseClaim(state: AppState, actorId: string, claimId: string): AppState {
+  return apply(as(state, actorId), { type: 'RELEASE_CLAIM', claimId })
+}
+
 export function releaseSlice(
   state: AppState,
   actorId: string,
   pizzaId: string,
   sliceIndex: number,
 ): AppState {
-  return apply(as(state, actorId), { type: 'RELEASE_SLICE', pizzaId, sliceIndex })
+  const pizza = state.gathering.pizzas.find((item) => item.id === pizzaId)
+  const claimId = pizza?.slices[sliceIndex]?.claimId
+  if (!claimId) throw new Error(`No claim at ${pizzaId}:${sliceIndex}`)
+  return releaseClaim(state, actorId, claimId)
 }
 
 export function setFallback(
