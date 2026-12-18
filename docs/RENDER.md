@@ -48,7 +48,7 @@ viewBox 0 0 200 200, центр (100,100).
 Растровых фото НЕТ. Причины: фото не собирает произвольные половины, линии нарезки не совпадают с секторами, лицензии/вес. Параметрический SVG = картинка пиццы, crisp/offline/tiny. Emoji-топпинги отвергнуты (рендерятся по-разному на платформах).
 
 ## Контракт компонентов (build)
-- FlavorPicker.vue: меню вкусов из menu.json (кнопка на вкус: название, листик vegetarian, базовая цена куска, «+»), список «Мои куски» с кнопкой «Освободить». Emits claim-flavor(flavor)/release-slice({pizzaId,sliceIndex}). Кнопки недоступны при закрытом сборе или LEFT-участнике. Это основной способ взять кусок.
+- FlavorPicker.vue: меню вкусов из menu.json (кнопка на вкус: название, листик vegetarian, базовая цена куска, «+»), список «Мои куски» с кнопкой «Освободить» (хит-зона ≥44px). Emits claim-flavor(flavor)/release-slice({pizzaId,sliceIndex}). Кнопки вкусов недоступны при закрытом сборе или LEFT-участнике; блок «Мои куски» показывается, пока сбор OPEN. Это основной способ взять кусок.
 - PizzaArt.vue: props halfA, halfB (flavor id), cancelled, seed. Чистый рендер, без событий.
 - SliceSeat.vue: props sliceNumber, owner, state, flavorName, pizzaName, isOwn, disabled, x, y. Emits release (только свой CLAIMED).
 - PizzaCard.vue: компонует art + seats + meta + progress; хост-правка пустых половин/отмена.
