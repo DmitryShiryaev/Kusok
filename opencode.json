@@ -6,7 +6,7 @@
     "lead": {
       "mode": "primary",
       "model": "deepseek/deepseek-flash",
-      "description": "Ведущий: один старт «реализуй», далее авто-цикл build→checker ≤3 итераций, скаффолдинг один раз. Решения принимает только человек.",
+      "description": "Ведущий: «правка: …» обновляет доки и гоняет цикл ≤3; «реализуй» — цикл по текущим docs. Единственный писатель доков.",
       "prompt": "{file:./.opencode/prompts/lead.md}",
       "permissions": [
         { "action": "edit", "resource": "**", "effect": "deny" },
@@ -15,7 +15,18 @@
         { "action": "read", "resource": "**", "effect": "allow" },
         { "action": "shell", "resource": "*", "effect": "deny" },
         { "action": "shell", "resource": "git status*", "effect": "allow" },
-        { "action": "shell", "resource": "git log*", "effect": "allow" }
+        { "action": "shell", "resource": "git log*", "effect": "allow" },
+        { "action": "shell", "resource": "git diff*", "effect": "allow" },
+        { "action": "shell", "resource": "git add docs/*", "effect": "allow" },
+        { "action": "shell", "resource": "git add .opencode/agent-log.md", "effect": "allow" },
+        { "action": "shell", "resource": "git commit docs/*", "effect": "allow" },
+        { "action": "shell", "resource": "git add -A*", "effect": "deny" },
+        { "action": "shell", "resource": "git add .*", "effect": "deny" },
+        { "action": "shell", "resource": "git commit -a*", "effect": "deny" },
+        { "action": "shell", "resource": "git push*", "effect": "deny" },
+        { "action": "shell", "resource": "git reset --hard*", "effect": "deny" },
+        { "action": "shell", "resource": "git rebase*", "effect": "deny" },
+        { "action": "shell", "resource": "git commit --amend*", "effect": "deny" }
       ]
     },
     "critic": {
