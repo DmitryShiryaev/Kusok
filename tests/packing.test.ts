@@ -125,6 +125,30 @@ describe('каноническая упаковка: баги и порядок 
   })
 })
 
+describe('пересборка при изменении спроса (open)', () => {
+  it('перемещённые существующие заявки попадают в movedClaimIds и лог repack', () => {
+    let state = baseState()
+    state = claimSlices(state, 'anya', 'pepperoni', 4) // p01 single half P4 слева (срезы 4..7)
+    expect(state.gathering.movedClaimIds).toEqual([])
+    state = claimSlices(state, 'borya', 'margherita', 1) // p01 P4 + p02 M1 (пара <6)
+    expect(state.gathering.movedClaimIds).toEqual([])
+    const movedBefore = new Set(state.gathering.claims.map((claim) => claim.id))
+    state = claimSlices(state, 'borya', 'margherita', 1) // P4+M2=6 → M слева, P справа
+    const p01 = state.gathering.pizzas.find((p) => p.id === 'p01')
+    expect(p01?.halfA).toBe('margherita')
+    expect(p01?.halfB).toBe('pepperoni')
+    expect(occupiedCount(p01!)).toBe(6)
+    // 4 существующие P-заявки переехали в правую половину + ранее созданная M1-заявка
+    // переехала из одиночной p02 в общую пиццу p01; новая M2-заявка не считается перемещением.
+    expect(state.gathering.movedClaimIds).toHaveLength(5)
+    expect(state.gathering.movedClaimIds.every((id) => movedBefore.has(id))).toBe(true)
+    const repackLog = [...state.gathering.log].reverse().find((entry) => entry.kind === 'repack')
+    expect(repackLog).toBeTruthy()
+    expect(repackLog?.moves).toHaveLength(5)
+    expect(repackLog?.text).toContain('Пересборка')
+  })
+})
+
 describe('каноническая упаковка: приоритеты и жадность', () => {
   it('3 вкуса по 4 → одна пицца 8, третий вкус отменён по приоритету', () => {
     let state = baseState()
