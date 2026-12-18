@@ -225,7 +225,7 @@ export async function dispatchPersisted(event: AppEvent): Promise<PersistResult>
           changed: false,
         }
       memoryState = result.state
-      if (result.changed && !result.error) broadcastUpdate()
+      if (result.changed) broadcastUpdate()
       finish({
         state: result.state,
         error: result.error,

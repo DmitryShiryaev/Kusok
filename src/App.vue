@@ -69,6 +69,7 @@ const money = computed<MoneyBreakdown>(() => {
       hostId: '',
       participants: [],
       nextParticipantSeq: 1,
+      nextGatheringSeq: 1,
       gathering: {
         id: '',
         status: 'CLOSED_NO_ORDER',
@@ -123,6 +124,37 @@ const bankContributions = computed(() =>
   [...(state.value?.bank.contributions ?? [])].sort((a, b) => b.closedAt - a.closedAt),
 )
 
+async function copyText(text: string, successMessage: string) {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text)
+    } else {
+      const area = document.createElement('textarea')
+      area.value = text
+      area.style.position = 'fixed'
+      area.style.opacity = '0'
+      document.body.appendChild(area)
+      area.select()
+      document.execCommand('copy')
+      document.body.removeChild(area)
+    }
+    showToast(successMessage, 'info')
+  } catch {
+    showToast('Не удалось скопировать — буфер обмена недоступен', 'error')
+  }
+}
+
+function copyLink() {
+  const current = state.value
+  if (!current) return
+  const url = new URL(window.location.href)
+  url.searchParams.set('g', current.gathering.id)
+  void copyText(
+    url.toString(),
+    'Ссылка на сбор скопирована (демо: состояние живёт в этом браузере)',
+  )
+}
+
 async function copySummary() {
   const current = state.value
   const result = current?.gathering.result
@@ -161,24 +193,7 @@ async function copySummary() {
     lines.push('Все должны 0 ₽, доставка 0 ₽, копилка не тронута.')
   }
   lines.push(`Сбор: ${current.gathering.id}`)
-  const text = lines.join('\n')
-  try {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      await navigator.clipboard.writeText(text)
-    } else {
-      const area = document.createElement('textarea')
-      area.value = text
-      area.style.position = 'fixed'
-      area.style.opacity = '0'
-      document.body.appendChild(area)
-      area.select()
-      document.execCommand('copy')
-      document.body.removeChild(area)
-    }
-    showToast('Сводка скопирована в буфер обмена', 'info')
-  } catch {
-    showToast('Не удалось скопировать сводку — буфер обмена недоступен', 'error')
-  }
+  await copyText(lines.join('\n'), 'Сводка скопирована в буфер обмена')
 }
 </script>
 
@@ -268,7 +283,9 @@ async function copySummary() {
       @add-participant="dispatch({ type: 'ADD_PARTICIPANT', name: $event })"
       @extend-deadline="dispatch({ type: 'EXTEND_DEADLINE', deadline: $event })"
       @close-early="dispatch({ type: 'CLOSE_EARLY' })"
+      @create-gathering="dispatch({ type: 'CREATE_GATHERING', deadline: $event })"
       @copy-summary="copySummary"
+      @copy-link="copyLink"
     />
 
     <div class="workspace">

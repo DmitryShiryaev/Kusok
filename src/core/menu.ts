@@ -86,7 +86,14 @@ export function isPizzaReady(pizza: Pick<Pizza, 'status' | 'slices'>): boolean {
 }
 
 export function compareIds(a: string, b: string): number {
-  if (a < b) return -1
-  if (a > b) return 1
-  return 0
+  const left = Array.from(a)
+  const right = Array.from(b)
+  const length = Math.min(left.length, right.length)
+  for (let i = 0; i < length; i += 1) {
+    const ac = left[i]?.codePointAt(0) ?? 0
+    const bc = right[i]?.codePointAt(0) ?? 0
+    if (ac !== bc) return ac < bc ? -1 : 1
+  }
+  if (left.length === right.length) return 0
+  return left.length < right.length ? -1 : 1
 }

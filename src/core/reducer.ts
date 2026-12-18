@@ -99,6 +99,7 @@ function closeGathering(state: AppState, reason: 'deadline' | 'early'): void {
   const gathering = state.gathering
   if (gathering.status !== 'OPEN') return
 
+  const beforeMoney = calculateMoney(state)
   const closedAt = state.now
   const fallbacks: Array<{
     personId: string
@@ -140,16 +141,15 @@ function closeGathering(state: AppState, reason: 'deadline' | 'early'): void {
     let target: { pizza: Pizza; freeCount: number } | null = null
     for (const pizza of gathering.pizzas) {
       if (pizza.status !== 'ACTIVE') continue
+      // Цель — другая активная пицца (не исходная и не CANCELLED).
+      if (sourcePizzaIds.includes(pizza.id)) continue
       const freeTo = pizza.slices.filter(
         (slice) =>
           slice.ownerId === null &&
           sliceFlavorId(pizza, slice.index) === fallback.toFlavor,
       ).length
       if (freeTo < count) continue
-      const sourceOnTarget = sourceEntries.filter(
-        (entry) => entry.pizza.id === pizza.id,
-      ).length
-      const occupiedAfter = occupiedCount(pizza) - sourceOnTarget + count
+      const occupiedAfter = occupiedCount(pizza) + count
       if (occupiedAfter < MIN_SLICES_TO_ORDER) continue
       if (
         !target ||
@@ -238,6 +238,7 @@ function closeGathering(state: AppState, reason: 'deadline' | 'early'): void {
       const count = occupiedCount(pizza)
       releaseAllSlices(pizza)
       pizza.status = 'CANCELLED'
+      pizza.cancelReason = 'underfilled'
       appendLog(
         state,
         'close',
@@ -249,6 +250,7 @@ function closeGathering(state: AppState, reason: 'deadline' | 'early'): void {
       const count = occupiedCount(pizza)
       releaseAllSlices(pizza)
       pizza.status = 'CANCELLED'
+      pizza.cancelReason = 'no_order'
       appendLog(
         state,
         'close',
@@ -278,7 +280,13 @@ function closeGathering(state: AppState, reason: 'deadline' | 'early'): void {
       message,
       money,
     }
-    appendLog(state, 'close', `Заказ не состоялся: ${message}`, {})
+    const noOrderChanges = priceChanges(beforeMoney, money)
+    appendLog(
+      state,
+      'close',
+      `Заказ не состоялся: ${message} · скидка ${beforeMoney.discountPercent}% → 0%`,
+      { changes: noOrderChanges },
+    )
     return
   }
 
@@ -286,6 +294,7 @@ function closeGathering(state: AppState, reason: 'deadline' | 'early'): void {
     const count = occupiedCount(pizza)
     releaseAllSlices(pizza)
     pizza.status = 'CANCELLED'
+    pizza.cancelReason = 'underfilled'
     appendLog(
       state,
       'close',
@@ -324,10 +333,12 @@ function closeGathering(state: AppState, reason: 'deadline' | 'early'): void {
   } else {
     appendLog(state, 'bank', 'Взнос в копилку: 0 ₽ — суммы сошлись без избытка')
   }
+  const orderChanges = priceChanges(beforeMoney, money)
   appendLog(
     state,
     'close',
-    `Скидка ${money.discountPercent}%: −${formatKopecks(money.discountKopecks)} · доставка ${formatKopecks(money.deliveryByPerson ? money.deliveryTotalKopecks : 0)} · счёт ${formatKopecks(money.invoiceKopecks)} · к оплате всего ${formatKopecks(money.sumPayableKopecks)}`,
+    `Скидка ${beforeMoney.discountPercent}% → ${money.discountPercent}% (−${formatKopecks(money.discountKopecks)}) · доставка ${formatKopecks(money.deliveryTotalKopecks)} · счёт ${formatKopecks(money.invoiceKopecks)} · к оплате всего ${formatKopecks(money.sumPayableKopecks)}`,
+    { changes: orderChanges },
   )
   appendLog(state, 'close', 'Заказ отправлен в пиццерию')
 
@@ -385,10 +396,23 @@ function handleSetTime(original: AppState, to: number): ReduceResult {
 
 export function reduce(original: AppState, event: AppEvent): ReduceResult {
   if (event.type === 'SET_ACTOR') {
-    const person = findParticipant(original, event.actorId)
-    if (!person) return { state: original, error: 'Участник не найден', changed: false }
-    if (original.actorId === person.id) return { state: original, changed: false }
     const state = cloneState(original)
+    let closedChanged = false
+    if (state.gathering.status === 'OPEN' && state.now >= state.gathering.deadline) {
+      closeGathering(state, 'deadline')
+      closedChanged = true
+    }
+    const person = findParticipant(state, event.actorId)
+    if (!person) {
+      return {
+        state: closedChanged ? state : original,
+        error: 'Участник не найден',
+        changed: closedChanged,
+      }
+    }
+    if (state.actorId === person.id) {
+      return { state: closedChanged ? state : original, changed: closedChanged }
+    }
     state.actorId = person.id
     return { state, changed: true }
   }
@@ -703,6 +727,7 @@ export function reduce(original: AppState, event: AppEvent): ReduceResult {
       if (pizza.status !== 'ACTIVE') return fail('Можно отменить только активную пиццу')
       const released = releaseAllSlices(pizza)
       pizza.status = 'CANCELLED'
+      pizza.cancelReason = 'host'
       return ok({
         kind: 'host',
         pizzaId: pizza.id,
@@ -757,6 +782,52 @@ export function reduce(original: AppState, event: AppEvent): ReduceResult {
       const hostError = requireHost()
       if (hostError) return fail(hostError)
       closeGathering(state, 'early')
+      return { state, changed: true }
+    }
+
+    case 'CREATE_GATHERING': {
+      const hostError = requireHost()
+      if (hostError) return fail(hostError)
+      if (state.gathering.status === 'OPEN') {
+        return fail('Сбор уже идёт — сначала закройте текущий')
+      }
+      if (!Number.isFinite(event.deadline) || event.deadline <= state.now) {
+        return fail('Дедлайн нового сбора должен быть в будущем')
+      }
+      if (state.participants.length < 3 || state.participants.length > 30) {
+        return fail('В ростере должно быть от 3 до 30 участников')
+      }
+      const seq = state.nextGatheringSeq
+      const id = `g-${String(seq).padStart(2, '0')}`
+      state.nextGatheringSeq = seq + 1
+      const createdAt = state.now
+      state.participants = state.participants.map((participant) => ({
+        ...participant,
+        status: 'ACTIVE',
+        fallback: null,
+      }))
+      state.actorId = state.hostId
+      const minutes = Math.max(1, Math.round((event.deadline - createdAt) / 60000))
+      state.gathering = {
+        id,
+        status: 'OPEN',
+        createdAt,
+        deadline: event.deadline,
+        closedAt: null,
+        closeReason: null,
+        pizzas: [],
+        nextPizzaSeq: 1,
+        nextLogSeq: 2,
+        result: null,
+        log: [
+          {
+            id: 1,
+            at: createdAt,
+            kind: 'host',
+            text: `Хост создал новый сбор ${id}: в ростере ${state.participants.length} участников, дедлайн через ${minutes} мин.`,
+          },
+        ],
+      }
       return { state, changed: true }
     }
 

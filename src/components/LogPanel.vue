@@ -79,7 +79,7 @@ const kindLabel: Record<string, string> = {
 }
 .log-panel__hint {
   font-size: 0.74rem;
-  color: #7c7164;
+  color: #5f5448;
 }
 .log-list {
   list-style: none;
@@ -110,7 +110,7 @@ const kindLabel: Record<string, string> = {
   background: #fff4e1;
 }
 .log-item__time {
-  color: #8a7e70;
+  color: #5e5348;
   font-variant-numeric: tabular-nums;
   font-size: 0.7rem;
 }
@@ -118,7 +118,7 @@ const kindLabel: Record<string, string> = {
   font-size: 0.63rem;
   text-transform: uppercase;
   letter-spacing: 0.03em;
-  color: #726457;
+  color: #554b40;
   background: #ece4d6;
   border-radius: 999px;
   padding: 1px 5px;

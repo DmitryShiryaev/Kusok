@@ -54,6 +54,8 @@ const statusBadge = computed(() => {
     case 'ORDERED':
       return 'В заказе'
     case 'CANCELLED':
+      if (props.pizza.cancelReason === 'underfilled') return 'Не набралась'
+      if (props.pizza.cancelReason === 'no_order') return 'Заказ не состоялся'
       return 'Отменена'
     case 'READY':
       return 'Набрана'
@@ -70,9 +72,9 @@ const remainingText = computed(() => {
   if (totalMinutes >= 60) {
     const hours = Math.floor(totalMinutes / 60)
     const minutes = totalMinutes % 60
-    return minutes > 0 ? `${hours} ч ${minutes} мин` : `${hours} ч`
+    return minutes > 0 ? `осталось ${hours} ч ${minutes} мин` : `осталось ${hours} ч`
   }
-  return `${totalMinutes} мин`
+  return `осталось ${totalMinutes} мин`
 })
 
 const occupancyMeta = computed(() => {
@@ -341,7 +343,7 @@ function doRemove() {
           :half-a="pizza.halfA"
           :half-b="pizza.halfB"
           :cancelled="pizza.status === 'CANCELLED'"
-          :seed="`${pizza.id}:${pizza.halfA}:${pizza.halfB}`"
+          :seed="pizza.id"
         />
         <svg class="progress-ring" viewBox="0 0 200 200" aria-hidden="true">
           <circle
@@ -651,7 +653,7 @@ function doRemove() {
 .pizza-meta__hint {
   margin: 0;
   font-size: 0.74rem;
-  color: #756a5e;
+  color: #5f5448;
 }
 .pizza-meta__prices {
   display: flex;

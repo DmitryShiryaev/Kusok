@@ -273,7 +273,7 @@ const canGoToDeadline = computed(
   color: #4b4137;
 }
 .time-control__deadline {
-  color: #7c7164;
+  color: #5f5448;
 }
 .time-control__buttons {
   display: flex;
@@ -308,7 +308,7 @@ const canGoToDeadline = computed(
 .actor-box__note {
   margin: 3px 0 0;
   font-size: 0.74rem;
-  color: #7c7164;
+  color: #5f5448;
 }
 .actor-box__actions {
   flex: none;
@@ -369,7 +369,7 @@ const canGoToDeadline = computed(
 }
 .fallback-editor__arrow {
   padding-bottom: 8px;
-  color: #7c7164;
+  color: #5f5448;
 }
 .fallback-editor__current {
   margin: 0;

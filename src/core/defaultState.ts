@@ -44,6 +44,7 @@ export function createInitialState(
     hostId,
     participants,
     nextParticipantSeq: 1,
+    nextGatheringSeq: 1,
     gathering: {
       id: 'demo-friday',
       status: 'OPEN',

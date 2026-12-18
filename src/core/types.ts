@@ -58,11 +58,14 @@ export interface Slice {
   ownerId: PersonId | null
 }
 
+export type CancelReason = 'host' | 'underfilled' | 'no_order'
+
 export interface Pizza {
   id: PizzaId
   halfA: FlavorId
   halfB: FlavorId
   status: PizzaStatus
+  cancelReason?: CancelReason
   slices: Slice[]
 }
 
@@ -193,6 +196,7 @@ export interface AppState {
   hostId: PersonId
   participants: Participant[]
   nextParticipantSeq: number
+  nextGatheringSeq: number
   gathering: Gathering
   bank: Bank
 }
@@ -213,6 +217,7 @@ export type AppEvent =
   | { type: 'REMOVE_PIZZA'; pizzaId: PizzaId }
   | { type: 'EXTEND_DEADLINE'; deadline: number }
   | { type: 'CLOSE_EARLY' }
+  | { type: 'CREATE_GATHERING'; deadline: number }
 
 export interface ReduceResult {
   state: AppState

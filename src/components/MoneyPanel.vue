@@ -280,7 +280,7 @@ function contributionText(kopecks: number): string {
 }
 .money-total__hint {
   font-size: 0.65rem;
-  color: #7c7164;
+  color: #5f5448;
 }
 .money-formula {
   margin: 0 0 10px;
@@ -353,7 +353,7 @@ function contributionText(kopecks: number): string {
 }
 .person-summary__exact {
   font-size: 0.68rem;
-  color: #7c7164;
+  color: #5f5448;
 }
 .person-breakdown {
   border-top: 1px dashed #e6ddd0;
@@ -384,11 +384,11 @@ function contributionText(kopecks: number): string {
   white-space: nowrap;
 }
 .breakdown-lines small {
-  color: #7c7164;
+  color: #5f5448;
 }
 .breakdown-empty {
   margin: 0;
-  color: #7c7164;
+  color: #5f5448;
 }
 .breakdown-line {
   display: flex;
@@ -406,7 +406,7 @@ function contributionText(kopecks: number): string {
 .breakdown-caption {
   margin: 0;
   font-size: 0.68rem;
-  color: #7c7164;
+  color: #5f5448;
 }
 .pending-box {
   background: #fff6e5;

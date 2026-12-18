@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { rgba } from '../core/palette'
 import type { SliceState } from '../core/types'
 
 const props = defineProps<{
@@ -51,7 +50,7 @@ const buttonStyle = computed<Record<string, string>>(() => {
   if (props.owner && (props.state === 'CLAIMED' || props.state === 'ORDERED')) {
     style['--owner-color'] = props.owner.color
     if (props.state === 'CLAIMED') {
-      style.background = rgba(props.owner.color, 0.2)
+      style.background = 'rgba(255, 255, 255, 0.86)'
       style.borderColor = props.owner.color
     } else {
       style.background = props.owner.color
@@ -119,8 +118,8 @@ function onClick() {
   height: 44px;
   transform: translate(-50%, -50%);
   border-radius: 50%;
-  border: 2px dashed rgba(255, 255, 255, 0.92);
-  background: rgba(255, 255, 255, 0.24);
+  border: 2px dashed #ffffff;
+  background: rgba(34, 24, 15, 0.44);
   color: #fff;
   display: inline-flex;
   align-items: center;
@@ -163,9 +162,9 @@ function onClick() {
 }
 .slice-seat--common {
   border-style: solid;
-  border-color: #6f665c;
-  background: rgba(255, 255, 255, 0.66);
-  color: #51483e;
+  border-color: #5a5147;
+  background: rgba(255, 255, 255, 0.82);
+  color: #3d352c;
   cursor: default;
   flex-direction: column;
   gap: 0;
@@ -203,8 +202,8 @@ function onClick() {
   height: 12px;
 }
 .slice-seat__common-text {
-  font-size: 8px;
+  font-size: 10px;
   font-weight: 700;
-  line-height: 1.05;
+  line-height: 1;
 }
 </style>

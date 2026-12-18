@@ -12,7 +12,9 @@ const emit = defineEmits<{
   (event: 'add-participant', name: string): void
   (event: 'extend-deadline', deadline: number): void
   (event: 'close-early'): void
+  (event: 'create-gathering', deadline: number): void
   (event: 'copy-summary'): void
+  (event: 'copy-link'): void
 }>()
 
 const isOpen = computed(() => props.state.gathering.status === 'OPEN')
@@ -21,6 +23,7 @@ const newWhole = ref('margherita')
 const newHalfA = ref('margherita')
 const newHalfB = ref('margherita')
 const newParticipant = ref('')
+const newDurationMinutes = ref('60')
 
 const halfFlavors = computed(() => MENU.pizzas.filter((item) => item.half_allowed))
 const rosterFull = computed(() => props.state.participants.length >= 30)
@@ -48,6 +51,11 @@ function addParticipant() {
   if (!name) return
   emit('add-participant', name)
   newParticipant.value = ''
+}
+
+function createGathering() {
+  const minutes = Number(newDurationMinutes.value) || 60
+  emit('create-gathering', props.state.now + minutes * 60000)
 }
 </script>
 
@@ -137,6 +145,26 @@ function addParticipant() {
         >
           Скопировать сводку в чат
         </button>
+        <button type="button" class="btn btn--ghost btn--small" @click="emit('copy-link')">
+          Скопировать ссылку на сбор
+        </button>
+        <div v-if="!isOpen" class="new-gathering">
+          <p class="host-note">
+            Новый сбор: тот же ростер ({{ state.participants.length }} из 30, все активны), пиццы
+            с нуля, копилка офиса сохраняется.
+          </p>
+          <label class="field">
+            <span>Дедлайн нового сбора</span>
+            <select v-model="newDurationMinutes">
+              <option value="30">через 30 минут</option>
+              <option value="60">через 60 минут</option>
+              <option value="120">через 2 часа</option>
+            </select>
+          </label>
+          <button type="button" class="btn btn--primary btn--small" @click="createGathering">
+            Создать новый сбор
+          </button>
+        </div>
       </div>
 
       <div class="host-block">
@@ -191,7 +219,7 @@ function addParticipant() {
 }
 .host-panel__hint {
   font-size: 0.74rem;
-  color: #7c7164;
+  color: #5f5448;
 }
 .host-grid {
   display: grid;
@@ -218,7 +246,7 @@ function addParticipant() {
 }
 .host-count {
   font-size: 0.72rem;
-  color: #7c7164;
+  color: #5f5448;
   font-weight: 500;
 }
 .host-note {
@@ -251,6 +279,14 @@ function addParticipant() {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+.new-gathering {
+  border-top: 1px dashed #e0d6c7;
+  padding-top: 8px;
+  margin-top: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
 }
 .roster-form {
   display: flex;

@@ -252,7 +252,7 @@ function buildGroup(
 
   switch (flavor) {
     case 'four_cheese':
-      addCheeseBlobs(7, cheeseTones)
+      addCheeseBlobs(4, cheeseTones)
       break
     case 'pepperoni':
       addCheeseBlobs(4, ['#F2CE6B'])
@@ -301,9 +301,10 @@ const groups = computed<GroupArt[]>(() => {
   if (isWhole.value) {
     return [buildGroup(props.halfA, 'whole', `${props.seed}:${props.halfA}`)]
   }
+  // Seed зависит только от pizzaId + halfFlavor: смена одной половины не двигает топпинги соседней.
   return [
-    buildGroup(props.halfA, 'left', `${props.seed}:${props.halfA}:left`),
-    buildGroup(props.halfB, 'right', `${props.seed}:${props.halfB}:right`),
+    buildGroup(props.halfA, 'left', `${props.seed}:${props.halfA}`),
+    buildGroup(props.halfB, 'right', `${props.seed}:${props.halfB}`),
   ]
 })
 
@@ -342,7 +343,8 @@ const sliceAngles = [-90, -45, 0, 45, 90, 135, 180, 225]
       <circle cx="100" cy="100" r="95" fill="#C98A4B" />
       <circle cx="100" cy="100" r="82" fill="#E3B36E" />
 
-      <!-- половины / целая отрисовка -->
+      <!-- половины / целая отрисовка; общий круглый clip не даёт топпингам вылезти на корж -->
+      <g :clip-path="`url(#${artClip})`">
       <g v-for="group in groups" :key="group.key" :clip-path="clipFor(group.side)">
         <circle cx="100" cy="100" r="78" :fill="group.sauce" />
 
@@ -454,6 +456,7 @@ const sliceAngles = [-90, -45, 0, 45, 90, 135, 180, 225]
           <path d="M -7 3 Q 0 -7 7 3" fill="none" stroke="#A33B6B" stroke-width="1.7" stroke-linecap="round" />
           <path d="M -4 4 Q 0 -2 4 4" fill="none" stroke="#C15A88" stroke-width="1.1" stroke-linecap="round" />
         </g>
+      </g>
       </g>
 
       <!-- разделитель только для разных половин -->
