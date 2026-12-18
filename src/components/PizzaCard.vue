@@ -471,14 +471,6 @@ function doRemove() {
         <button type="button" class="btn btn--ghost btn--small" @click="askCancel">
           Отменить пиццу
         </button>
-        <button
-          v-if="occupied === 0"
-          type="button"
-          class="btn btn--ghost btn--small"
-          @click="doRemove"
-        >
-          Убрать пустую
-        </button>
       </div>
       <div v-if="confirmCancel" class="confirm-box" role="alertdialog" aria-label="Подтверждение отмены пиццы">
         <p>

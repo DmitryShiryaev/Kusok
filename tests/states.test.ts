@@ -184,10 +184,10 @@ describe('пицца: вкусы, половины, отмена', () => {
     expect(state.gathering.pizzas[1]?.slices[0]?.ownerId).toBe('anya')
   })
 
-  it('убирать можно только отменённую/пустую пиццу', () => {
+  it('убирать можно только отменённую пиццу', () => {
     let state = claimSlices(baseState(), 'anya', 'margherita', 1)
     const blocked = tryReduce(as(state, state.hostId), { type: 'REMOVE_PIZZA', pizzaId: 'p01' })
-    expect(blocked.error).toContain('не пуста')
+    expect(blocked.error).toContain('только отменённую')
 
     state = as(state, state.hostId)
     state = apply(state, { type: 'CANCEL_PIZZA', pizzaId: 'p01' })

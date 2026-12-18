@@ -779,9 +779,8 @@ export function reduce(original: AppState, event: AppEvent): ReduceResult {
       if (index < 0) return fail('Пицца не найдена')
       const pizza = state.gathering.pizzas[index]
       if (!pizza) return fail('Пицца не найдена')
-      if (pizza.status === 'ORDERED') return fail('Пицца уже в заказе')
-      if (pizza.status === 'ACTIVE' && occupiedCount(pizza) > 0) {
-        return fail('Пицца не пуста — отмените её, чтобы освободить куски')
+      if (pizza.status !== 'CANCELLED') {
+        return fail('Убрать можно только отменённую пиццу — активную сначала отмените')
       }
       const label = formatPizzaLog(pizza)
       state.gathering.pizzas.splice(index, 1)

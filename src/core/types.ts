@@ -190,7 +190,7 @@ export interface Bank {
 }
 
 export interface AppState {
-  schemaVersion: 1
+  schemaVersion: 2
   now: number
   actorId: PersonId
   hostId: PersonId

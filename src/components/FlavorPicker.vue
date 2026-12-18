@@ -302,4 +302,8 @@ function releaseSlice(item: MySlice) {
   border-radius: 9px;
   padding: 6px 8px;
 }
+.my-slice .btn {
+  min-height: 44px;
+  padding-block: 8px;
+}
 </style>

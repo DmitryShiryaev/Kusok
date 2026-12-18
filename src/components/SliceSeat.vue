@@ -38,7 +38,7 @@ const ariaLabel = computed(() => {
   if (props.state === 'COMMON') {
     return `${base}, общий, оплачен вскладчину`
   }
-  return `${base}, свободен${props.disabled ? ', пицца недоступна' : ''}`
+  return `${base}, свободен`
 })
 
 const buttonStyle = computed<Record<string, string>>(() => {

@@ -31,7 +31,7 @@ export function createInitialState(
   const nowIsoMinute = 60 * 60 * 1000
 
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     now,
     actorId: hostId,
     hostId,

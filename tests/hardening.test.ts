@@ -155,7 +155,7 @@ describe('валидация сохранённого состояния', () =>
     expect(isValidState(badRoster)).toBe(false)
 
     const oldVersion = structuredClone(open) as unknown as { schemaVersion: number }
-    oldVersion.schemaVersion = 2
+    oldVersion.schemaVersion = 1
     expect(isValidState(oldVersion)).toBe(false)
   })
 })

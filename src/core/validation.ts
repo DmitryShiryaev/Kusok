@@ -17,7 +17,7 @@ function isFiniteNumber(value: unknown): value is number {
 export function isValidState(value: unknown): value is AppState {
   if (!isRecord(value)) return false
   const state = value
-  if (state.schemaVersion !== 1) return false
+  if (state.schemaVersion !== 2) return false
   if (!isFiniteNumber(state.now)) return false
   if (typeof state.actorId !== 'string' || typeof state.hostId !== 'string') return false
 

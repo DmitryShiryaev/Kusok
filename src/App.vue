@@ -74,7 +74,7 @@ const money = computed<MoneyBreakdown>(() => {
   const current = state.value
   if (!current) {
     return calculateMoney({
-      schemaVersion: 1,
+      schemaVersion: 2,
       now: 0,
       actorId: '',
       hostId: '',
