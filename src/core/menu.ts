@@ -1,0 +1,92 @@
+import menuJson from '../../data/menu.json'
+import type { Menu, MenuPizza, Pizza, SliceState } from './types'
+
+export const MENU: Menu = menuJson as unknown as Menu
+
+export const SLICES_PER_PIZZA = MENU.slices_per_pizza
+export const SLICES_PER_HALF = MENU.slices_per_half
+export const MIN_SLICES_TO_ORDER = MENU.min_slices_to_order
+export const DELIVERY_FEE_KOPECKS = MENU.delivery_fee * 100
+
+export function getMenuPizza(flavorId: string, menu: Menu = MENU): MenuPizza | undefined {
+  return menu.pizzas.find((pizza) => pizza.id === flavorId)
+}
+
+export function wholePriceKopecks(flavorId: string, menu: Menu = MENU): number {
+  const pizza = getMenuPizza(flavorId, menu)
+  if (!pizza) return 0
+  return pizza.price * 100
+}
+
+export function halfPriceKopecks(flavorId: string, menu: Menu = MENU): number {
+  return Math.floor(wholePriceKopecks(flavorId, menu) / 2)
+}
+
+export function baseSliceKopecks(flavorId: string, menu: Menu = MENU): number {
+  // В menu.json все цены кратны 10 ₽, поэтому цена куска = цена / 8 точная в копейках.
+  return Math.floor(wholePriceKopecks(flavorId, menu) / menu.slices_per_pizza)
+}
+
+export function pizzaTotalKopecks(pizza: Pick<Pizza, 'halfA' | 'halfB'>, menu: Menu = MENU): number {
+  return halfPriceKopecks(pizza.halfA, menu) + halfPriceKopecks(pizza.halfB, menu)
+}
+
+/**
+ * Индексы 0..3 — правая половина (halfB), 4..7 — левая (halfA).
+ * По часовой стрелке от верхнего правого сектора.
+ */
+export function sliceFlavorId(pizza: Pick<Pizza, 'halfA' | 'halfB'>, sliceIndex: number): string {
+  return sliceIndex >= 4 ? pizza.halfA : pizza.halfB
+}
+
+export function sliceId(pizzaId: string, sliceIndex: number): string {
+  return `${pizzaId}:${sliceIndex}`
+}
+
+export function occupiedCount(pizza: Pick<Pizza, 'slices'>): number {
+  return pizza.slices.reduce((sum, slice) => (slice.ownerId ? sum + 1 : sum), 0)
+}
+
+export function sliceState(pizza: Pizza, sliceIndex: number): SliceState {
+  const slice = pizza.slices[sliceIndex]
+  if (!slice) return 'FREE'
+  if (pizza.status === 'ORDERED') {
+    return slice.ownerId ? 'ORDERED' : 'COMMON'
+  }
+  if (pizza.status === 'CANCELLED') {
+    return 'FREE'
+  }
+  return slice.ownerId ? 'CLAIMED' : 'FREE'
+}
+
+export function validateFlavors(
+  halfA: string,
+  halfB: string,
+  menu: Menu = MENU,
+): { ok: true } | { ok: false; error: string } {
+  const a = getMenuPizza(halfA, menu)
+  const b = getMenuPizza(halfB, menu)
+  if (!a || !b) {
+    return { ok: false, error: 'Неизвестный вкус' }
+  }
+  if (halfA !== halfB && (!a.half_allowed || !b.half_allowed)) {
+    return { ok: false, error: 'Гавайская только целиком — половинкой нельзя' }
+  }
+  return { ok: true }
+}
+
+export function pizzaLabel(pizza: Pick<Pizza, 'halfA' | 'halfB'>, menu: Menu = MENU): string {
+  const a = getMenuPizza(pizza.halfA, menu)?.name ?? pizza.halfA
+  const b = getMenuPizza(pizza.halfB, menu)?.name ?? pizza.halfB
+  return pizza.halfA === pizza.halfB ? a : `${a} / ${b}`
+}
+
+export function isPizzaReady(pizza: Pick<Pizza, 'status' | 'slices'>): boolean {
+  return pizza.status === 'ACTIVE' && occupiedCount(pizza) >= MIN_SLICES_TO_ORDER
+}
+
+export function compareIds(a: string, b: string): number {
+  if (a < b) return -1
+  if (a > b) return 1
+  return 0
+}
