@@ -205,13 +205,12 @@ export type AppEvent =
   | { type: 'SET_ACTOR'; actorId: PersonId }
   | { type: 'SET_TIME'; to: number }
   | { type: 'TICK' }
-  | { type: 'CLAIM_SLICE'; pizzaId: PizzaId; sliceIndex: number }
+  | { type: 'CLAIM_FLAVOR_SLICE'; flavor: FlavorId }
   | { type: 'RELEASE_SLICE'; pizzaId: PizzaId; sliceIndex: number }
   | { type: 'LEAVE' }
   | { type: 'REJOIN' }
   | { type: 'SET_FALLBACK'; fromFlavor: FlavorId | null; toFlavor?: FlavorId | null }
   | { type: 'ADD_PARTICIPANT'; name: string }
-  | { type: 'ADD_PIZZA'; halfA: FlavorId; halfB: FlavorId }
   | { type: 'SET_PIZZA_FLAVORS'; pizzaId: PizzaId; halfA: FlavorId; halfB: FlavorId }
   | { type: 'CANCEL_PIZZA'; pizzaId: PizzaId }
   | { type: 'REMOVE_PIZZA'; pizzaId: PizzaId }

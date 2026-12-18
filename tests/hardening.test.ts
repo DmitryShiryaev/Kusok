@@ -2,15 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { AppState } from '../src/core'
 import { calculateMoney } from '../src/core/money'
 import { isValidState } from '../src/core/validation'
-import {
-  addPizza,
-  apply,
-  as,
-  baseState,
-  claim,
-  closeEarly,
-  tryReduce,
-} from './helpers'
+import { apply, as, baseState, claimSlices, closeEarly, tryReduce } from './helpers'
 
 describe('ленивое закрытие и новый сбор', () => {
   it('SET_ACTOR при now ≥ deadline сначала закрывает сбор, потом меняет персону', () => {
@@ -26,11 +18,12 @@ describe('ленивое закрытие и новый сбор', () => {
 
   it('хост создаёт новый сбор после закрытия: ростер, пустые пиццы, копилка сохраняется', () => {
     let state = baseState()
-    state = claim(state, 'anya', 'p01', [0, 1])
-    state = claim(state, 'borya', 'p01', [2, 3])
-    state = claim(state, 'vera', 'p01', [4, 5])
+    state = claimSlices(state, 'anya', 'margherita', 2)
+    state = claimSlices(state, 'borya', 'margherita', 2)
+    state = claimSlices(state, 'vera', 'margherita', 2)
     state = closeEarly(state)
     const bankBefore = state.bank.totalKopecks
+    expect(bankBefore).toBe(100)
     const deadline = state.now + 30 * 60000
     const result = tryReduce(as(state, state.hostId), { type: 'CREATE_GATHERING', deadline })
     expect(result.error).toBeUndefined()
@@ -71,42 +64,39 @@ describe('ленивое закрытие и новый сбор', () => {
   })
 })
 
-describe('шёпот логов и причин отмены', () => {
+describe('логи и причины отмены', () => {
   it('отмена хостом ставит cancelReason=host, недобор — underfilled', () => {
-    let state = as(baseState(), 'anya')
-    state = apply(state, { type: 'CANCEL_PIZZA', pizzaId: 'p02' })
-    expect(state.gathering.pizzas.find((p) => p.id === 'p02')?.cancelReason).toBe('host')
+    let state = claimSlices(baseState(), 'anya', 'margherita', 1)
+    state = apply(as(state, state.hostId), { type: 'CANCEL_PIZZA', pizzaId: 'p01' })
+    expect(state.gathering.pizzas.find((p) => p.id === 'p01')?.cancelReason).toBe('host')
+    state = claimSlices(state, 'anya', 'margherita', 1) // p02, т.к. p01 отменена
     state = closeEarly(state)
-    expect(state.gathering.pizzas.find((p) => p.id === 'p01')?.cancelReason).toBe('underfilled')
+    expect(state.gathering.pizzas.find((p) => p.id === 'p01')?.cancelReason).toBe('host')
+    expect(state.gathering.pizzas.find((p) => p.id === 'p02')?.cancelReason).toBe('underfilled')
   })
 
   it('NO_ORDER логирует скидку 5% → 0% и дельты сумм', () => {
     let state = baseState()
-    state = apply(as(state, state.hostId), { type: 'REMOVE_PIZZA', pizzaId: 'p02' })
-    for (let i = 0; i < 2; i += 1) {
-      const added = addPizza(state, 'margherita', 'margherita')
-      state = added.state
+    for (let i = 0; i < 22; i += 1) {
+      state = claimSlices(state, i % 2 === 0 ? 'anya' : 'borya', 'margherita', 1)
     }
-    for (const pizza of state.gathering.pizzas) {
-      state = claim(state, 'anya', pizza.id, [0, 1, 2])
-      state = claim(state, 'borya', pizza.id, [3, 4, 5])
-    }
+    expect(state.gathering.pizzas).toHaveLength(3)
     expect(calculateMoney(state).discountPercent).toBe(5)
     state = closeEarly(state)
     expect(state.gathering.status).toBe('CLOSED_NO_ORDER')
     expect(state.gathering.pizzas.every((p) => p.cancelReason === 'no_order')).toBe(true)
     const closeLog = state.gathering.log.find((entry) => entry.text.includes('скидка 5% → 0%'))
     expect(closeLog).toBeTruthy()
-    expect(closeLog?.changes?.some((change) => change.personId === 'anya' && change.deltaKopecks < 0)).toBe(
-      true,
-    )
+    expect(
+      closeLog?.changes?.some((change) => change.personId === 'anya' && change.deltaKopecks < 0),
+    ).toBe(true)
   })
 
-  it('ORDERED-закрытие логирует переход скидки и пустые/ненулевые дельты', () => {
+  it('ORDERED-закрытие логирует переход скидки', () => {
     let state = baseState()
-    state = claim(state, 'anya', 'p01', [0, 1])
-    state = claim(state, 'borya', 'p01', [2, 3])
-    state = claim(state, 'vera', 'p01', [4, 5])
+    state = claimSlices(state, 'anya', 'margherita', 2)
+    state = claimSlices(state, 'borya', 'margherita', 2)
+    state = claimSlices(state, 'vera', 'margherita', 2)
     state = closeEarly(state)
     const closeLog = state.gathering.log.find((entry) => entry.text.includes('Скидка 0% → 0%'))
     expect(closeLog).toBeTruthy()
@@ -120,9 +110,9 @@ describe('валидация сохранённого состояния', () =>
     expect(isValidState(closeEarly(open))).toBe(true)
 
     let order = baseState()
-    order = claim(order, 'anya', 'p01', [0, 1])
-    order = claim(order, 'borya', 'p01', [2, 3])
-    order = claim(order, 'vera', 'p01', [4, 5])
+    order = claimSlices(order, 'anya', 'margherita', 2)
+    order = claimSlices(order, 'borya', 'margherita', 2)
+    order = claimSlices(order, 'vera', 'margherita', 2)
     order = closeEarly(order)
     expect(isValidState(order)).toBe(true)
 
@@ -131,13 +121,15 @@ describe('валидация сохранённого состояния', () =>
     if (orderedPizza) orderedPizza.slices[0]!.ownerId = null
     expect(isValidState(orderedTooFew)).toBe(false)
 
-    const cancelledWithOwner = structuredClone(open)
+    const openWithPizza = claimSlices(baseState(), 'anya', 'margherita', 1)
+    expect(openWithPizza.gathering.pizzas).toHaveLength(1)
+
+    const cancelledWithOwner = structuredClone(openWithPizza)
     cancelledWithOwner.gathering.pizzas[0]!.status = 'CANCELLED'
     cancelledWithOwner.gathering.pizzas[0]!.cancelReason = 'underfilled'
-    cancelledWithOwner.gathering.pizzas[0]!.slices[0]!.ownerId = 'anya'
     expect(isValidState(cancelledWithOwner)).toBe(false)
 
-    const hawaiianHalf = structuredClone(open)
+    const hawaiianHalf = structuredClone(openWithPizza)
     hawaiianHalf.gathering.pizzas[0]!.halfA = 'hawaiian'
     hawaiianHalf.gathering.pizzas[0]!.halfB = 'margherita'
     expect(isValidState(hawaiianHalf)).toBe(false)
@@ -146,7 +138,7 @@ describe('валидация сохранённого состояния', () =>
     badBank.bank.totalKopecks = -1
     expect(isValidState(badBank)).toBe(false)
 
-    const badOwner = structuredClone(open)
+    const badOwner = structuredClone(openWithPizza)
     badOwner.gathering.pizzas[0]!.slices[0]!.ownerId = 'ghost'
     expect(isValidState(badOwner)).toBe(false)
 

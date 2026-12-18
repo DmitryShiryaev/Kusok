@@ -97,6 +97,8 @@ export function isValidState(value: unknown): value is AppState {
     }
     if (pizza.status === 'ACTIVE') {
       if (gathering.status !== 'OPEN') return false
+      // Доска генерируется из выбранных кусков: пустых активных пицц не бывает.
+      if (occupied === 0) return false
     }
   }
 

@@ -1,13 +1,6 @@
-import { MENU, SLICES_PER_PIZZA } from './menu'
+import { MENU } from './menu'
 import { colorForIndex } from './palette'
-import type { AppState, Menu, Participant, PersonSeed, Pizza } from './types'
-
-function makeSlices(): Pizza['slices'] {
-  return Array.from({ length: SLICES_PER_PIZZA }, (_, index) => ({
-    index,
-    ownerId: null,
-  }))
-}
+import type { AppState, Menu, Participant, PersonSeed } from './types'
 
 export function createInitialState(
   people: PersonSeed[],
@@ -52,23 +45,8 @@ export function createInitialState(
       deadline: now + nowIsoMinute,
       closedAt: null,
       closeReason: null,
-      pizzas: [
-        {
-          id: 'p01',
-          halfA: 'margherita',
-          halfB: 'margherita',
-          status: 'ACTIVE',
-          slices: makeSlices(),
-        },
-        {
-          id: 'p02',
-          halfA: 'pepperoni',
-          halfB: 'pepperoni',
-          status: 'ACTIVE',
-          slices: makeSlices(),
-        },
-      ],
-      nextPizzaSeq: 3,
+      pizzas: [],
+      nextPizzaSeq: 1,
       nextLogSeq: 2,
       result: null,
       log: [
@@ -76,7 +54,7 @@ export function createInitialState(
           id: 1,
           at: now,
           kind: 'host',
-          text: `Демо-сбор создан: Аня — хост, дедлайн через 60 минут. Скидки: ${discountHint}.`,
+          text: `Демо-сбор создан: Аня — хост, дедлайн через 60 минут. Скидки: ${discountHint}. Кусок выбирается вкусом из меню — пицца появится сама.`,
         },
       ],
     },

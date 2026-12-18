@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { MENU } from '../core/menu'
 import type { AppState } from '../core/types'
 
 const props = defineProps<{
@@ -8,7 +7,6 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  (event: 'add-pizza', payload: { halfA: string; halfB: string }): void
   (event: 'add-participant', name: string): void
   (event: 'extend-deadline', deadline: number): void
   (event: 'close-early'): void
@@ -19,23 +17,11 @@ const emit = defineEmits<{
 
 const isOpen = computed(() => props.state.gathering.status === 'OPEN')
 const confirmClose = ref(false)
-const newWhole = ref('margherita')
-const newHalfA = ref('margherita')
-const newHalfB = ref('margherita')
 const newParticipant = ref('')
 const newDurationMinutes = ref('60')
 
-const halfFlavors = computed(() => MENU.pizzas.filter((item) => item.half_allowed))
 const rosterFull = computed(() => props.state.participants.length >= 30)
 const isHost = computed(() => props.state.actorId === props.state.hostId)
-
-function addWhole() {
-  emit('add-pizza', { halfA: newWhole.value, halfB: newWhole.value })
-}
-
-function addHalves() {
-  emit('add-pizza', { halfA: newHalfA.value, halfB: newHalfB.value })
-}
 
 function extend(minutes: number) {
   emit('extend-deadline', props.state.gathering.deadline + minutes * 60000)
@@ -68,38 +54,15 @@ function createGathering() {
 
     <div class="host-grid">
       <div class="host-block">
-        <h3>Добавить пиццу</h3>
-        <label class="field">
-          <span>Целиком (гавайская — только так)</span>
-          <select v-model="newWhole" :disabled="!isOpen">
-            <option v-for="item in MENU.pizzas" :key="item.id" :value="item.id">
-              {{ item.name }} — {{ item.price }} ₽{{ item.vegetarian ? ' · вег' : '' }}
-            </option>
-          </select>
-        </label>
-        <button type="button" class="btn btn--primary btn--small" :disabled="!isOpen" @click="addWhole">
-          Добавить целиком
-        </button>
-
-        <label class="field">
-          <span>Левая половина</span>
-          <select v-model="newHalfA" :disabled="!isOpen">
-            <option v-for="item in halfFlavors" :key="item.id" :value="item.id">
-              {{ item.name }} — половинка {{ item.price / 2 }} ₽
-            </option>
-          </select>
-        </label>
-        <label class="field">
-          <span>Правая половина</span>
-          <select v-model="newHalfB" :disabled="!isOpen">
-            <option v-for="item in halfFlavors" :key="item.id" :value="item.id">
-              {{ item.name }} — половинка {{ item.price / 2 }} ₽
-            </option>
-          </select>
-        </label>
-        <button type="button" class="btn btn--primary btn--small" :disabled="!isOpen" @click="addHalves">
-          Добавить половинами
-        </button>
+        <h3>Доска пицц</h3>
+        <p class="host-note">
+          Участники сами выбирают вкус куска из меню — подходящая пицца находится или создаётся
+          автоматически, а пустые пиццы убираются с доски. Ручное добавление пицц не нужно.
+        </p>
+        <p class="host-note">
+          Хост может поменять вкус пустой половины на карточке пиццы или отменить пиццу целиком
+          (с подтверждением и освобождением кусков).
+        </p>
       </div>
 
       <div class="host-block">

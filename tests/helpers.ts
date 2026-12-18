@@ -31,17 +31,27 @@ export function as(state: AppState, actorId: string): AppState {
   return apply(state, { type: 'SET_ACTOR', actorId })
 }
 
-export function claim(
+/** Участник берёт count кусков вкуса из меню; доска генерируется автоматически. */
+export function claimSlices(
+  state: AppState,
+  actorId: string,
+  flavor: string,
+  count = 1,
+): AppState {
+  let next = as(state, actorId)
+  for (let i = 0; i < count; i += 1) {
+    next = apply(next, { type: 'CLAIM_FLAVOR_SLICE', flavor })
+  }
+  return next
+}
+
+export function releaseSlice(
   state: AppState,
   actorId: string,
   pizzaId: string,
-  sliceIndices: number[],
+  sliceIndex: number,
 ): AppState {
-  let next = as(state, actorId)
-  for (const sliceIndex of sliceIndices) {
-    next = apply(next, { type: 'CLAIM_SLICE', pizzaId, sliceIndex })
-  }
-  return next
+  return apply(as(state, actorId), { type: 'RELEASE_SLICE', pizzaId, sliceIndex })
 }
 
 export function setFallback(
@@ -55,19 +65,6 @@ export function setFallback(
     fromFlavor,
     toFlavor,
   })
-}
-
-export function addPizza(
-  state: AppState,
-  halfA: string,
-  halfB: string,
-): { state: AppState; pizzaId: string } {
-  const host = as(state, state.hostId)
-  const next = apply(host, { type: 'ADD_PIZZA', halfA, halfB })
-  const pizzas = next.gathering.pizzas
-  const pizzaId = pizzas[pizzas.length - 1]?.id
-  if (!pizzaId) throw new Error('Pizza was not added')
-  return { state: next, pizzaId }
 }
 
 export function closeEarly(state: AppState): AppState {

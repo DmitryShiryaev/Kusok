@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { calculateMoney } from '../src/core/money'
-import { apply, as, baseState, claim, tryReduce } from './helpers'
+import { apply, as, baseState, claimSlices, tryReduce } from './helpers'
 import type { AppState } from '../src/core'
 
 function readyOrderState(): AppState {
   let state = baseState()
-  state = claim(state, 'anya', 'p01', [0, 1])
-  state = claim(state, 'borya', 'p01', [2, 3])
-  state = claim(state, 'vera', 'p01', [4, 5])
+  state = claimSlices(state, 'anya', 'margherita', 2)
+  state = claimSlices(state, 'borya', 'margherita', 2)
+  state = claimSlices(state, 'vera', 'margherita', 2)
   return state
 }
 
@@ -58,14 +58,15 @@ describe('время и дедлайн', () => {
     const tampered = structuredClone(base)
     tampered.now = tampered.gathering.deadline
     const result = tryReduce(as(tampered, 'anya'), {
-      type: 'CLAIM_SLICE',
-      pizzaId: 'p01',
-      sliceIndex: 6,
+      type: 'CLAIM_FLAVOR_SLICE',
+      flavor: 'margherita',
     })
     expect(result.error).toBe('Сбор уже закрыт')
     expect(result.state.gathering.status).toBe('CLOSED_ORDER')
     expect(result.state.gathering.result).not.toBeNull()
-    expect(result.state.gathering.pizzas.find((p) => p.id === 'p01')?.slices[6]?.ownerId).toBeNull()
+    const p01 = result.state.gathering.pizzas.find((p) => p.id === 'p01')
+    expect(p01?.slices.filter((slice) => slice.ownerId !== null)).toHaveLength(6)
+    expect(p01?.slices[6]?.ownerId).toBeNull()
   })
 
   it('досрочное закрытие хостом: reason early, куски заморожены', () => {
@@ -94,13 +95,13 @@ describe('время и дедлайн', () => {
 
   it('пересчёт живой суммы на 6-м куске пишет изменения в лог', () => {
     let state = baseState()
-    state = claim(state, 'anya', 'p01', [0, 1])
-    state = claim(state, 'borya', 'p01', [2, 3])
+    state = claimSlices(state, 'anya', 'margherita', 2)
+    state = claimSlices(state, 'borya', 'margherita', 2)
     expect(calculateMoney(state).invoiceKopecks).toBe(0)
     state = as(state, 'vera')
-    state = apply(state, { type: 'CLAIM_SLICE', pizzaId: 'p01', sliceIndex: 4 })
+    state = apply(state, { type: 'CLAIM_FLAVOR_SLICE', flavor: 'margherita' })
     expect(calculateMoney(state).invoiceKopecks).toBe(0)
-    state = apply(state, { type: 'CLAIM_SLICE', pizzaId: 'p01', sliceIndex: 5 })
+    state = apply(state, { type: 'CLAIM_FLAVOR_SLICE', flavor: 'margherita' })
     const live = calculateMoney(state)
     expect(live.invoiceKopecks).toBe(69000 + 29000)
     const lastLog = state.gathering.log[state.gathering.log.length - 1]

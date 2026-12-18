@@ -15,7 +15,6 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  (event: 'claim'): void
   (event: 'release'): void
 }>()
 
@@ -64,10 +63,6 @@ function onClick() {
   if (props.disabled) return
   if (props.state === 'CLAIMED' && props.isOwn) {
     emit('release')
-    return
-  }
-  if (props.state === 'FREE' || props.state === 'CLAIMED') {
-    emit('claim')
   }
 }
 </script>
@@ -173,7 +168,8 @@ function onClick() {
   cursor: not-allowed;
 }
 .slice-seat--free.slice-seat--disabled {
-  opacity: 0.38;
+  opacity: 0.68;
+  cursor: default;
 }
 .slice-seat__plus {
   font-size: 24px;

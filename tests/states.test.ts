@@ -1,55 +1,107 @@
 import { describe, expect, it } from 'vitest'
+import { occupiedCount, sliceState } from '../src/core'
 import {
-  occupiedCount,
-  sliceState,
-  type AppState,
-} from '../src/core'
-import {
-  addPizza,
   apply,
   as,
   baseState,
-  claim,
+  claimSlices,
   closeEarly,
   expectMoneyInvariants,
   money,
+  releaseSlice,
   setFallback,
   tryReduce,
 } from './helpers'
 
-describe('кусок и гонка', () => {
-  it('двое нажали один кусок: первый победил, второй видит «занят»', () => {
-    let state = as(baseState(), 'anya')
-    state = apply(state, { type: 'CLAIM_SLICE', pizzaId: 'p01', sliceIndex: 0 })
-    state = as(state, 'borya')
-    const second = tryReduce(state, { type: 'CLAIM_SLICE', pizzaId: 'p01', sliceIndex: 0 })
-    expect(second.error).toContain('Кусок занят: Аня')
-    expect(second.state.gathering.pizzas[0]?.slices[0]?.ownerId).toBe('anya')
+describe('автогенерация доски из выбранных кусков', () => {
+  it('участник выбирает вкус: подходящая пицца или новая; 9-й кусок создаёт ещё одну', () => {
+    let state = as(baseState(), 'borya')
+    state = apply(state, { type: 'CLAIM_FLAVOR_SLICE', flavor: 'pepperoni' })
+    expect(state.gathering.pizzas).toHaveLength(1)
+    const p01 = state.gathering.pizzas[0]!
+    expect(p01.id).toBe('p01')
+    expect(p01.halfA).toBe('pepperoni')
+    expect(p01.halfB).toBe('pepperoni')
+    expect(p01.slices[0]?.ownerId).toBe('borya')
 
-    const own = tryReduce(as(state, 'anya'), {
-      type: 'CLAIM_SLICE',
-      pizzaId: 'p01',
-      sliceIndex: 0,
-    })
-    expect(own.error).toContain('уже ваш')
+    // второй кусок того же вкуса попадает в ту же подходящую пиццу
+    state = apply(state, { type: 'CLAIM_FLAVOR_SLICE', flavor: 'pepperoni' })
+    expect(state.gathering.pizzas).toHaveLength(1)
+    expect(state.gathering.pizzas[0]?.slices[1]?.ownerId).toBe('borya')
 
-    const releaseForeign = tryReduce(state, {
-      type: 'RELEASE_SLICE',
-      pizzaId: 'p01',
-      sliceIndex: 0,
-    })
-    expect(releaseForeign.error).toContain('чужой')
-
+    // другой вкус создаёт свою пиццу
     state = as(state, 'anya')
-    state = apply(state, { type: 'RELEASE_SLICE', pizzaId: 'p01', sliceIndex: 0 })
-    expect(state.gathering.pizzas[0]?.slices[0]?.ownerId).toBeNull()
+    state = apply(state, { type: 'CLAIM_FLAVOR_SLICE', flavor: 'margherita' })
+    expect(state.gathering.pizzas.map((p) => p.id)).toEqual(['p01', 'p02'])
+    expect(state.gathering.pizzas[1]?.halfA).toBe('margherita')
+
+    // добираем пепперони до 8 кусков, 9-й создаёт ещё одну пиццу
+    state = claimSlices(state, 'anya', 'pepperoni', 6) // в p01 стало 8/8
+    expect(occupiedCount(state.gathering.pizzas[0]!)).toBe(8)
+    state = claimSlices(state, 'anya', 'pepperoni', 1)
+    expect(state.gathering.pizzas.map((p) => p.id)).toEqual(['p01', 'p02', 'p03'])
+    expect(state.gathering.pizzas[2]?.halfA).toBe('pepperoni')
+    expect(state.gathering.pizzas[2]?.slices[0]?.ownerId).toBe('anya')
   })
 
-  it('COMMON у ничьих кусков в заказе, клик после закрытия отклонён', () => {
-    let state = baseState()
-    state = claim(state, 'anya', 'p01', [0, 1])
-    state = claim(state, 'borya', 'p01', [2, 3])
-    state = claim(state, 'vera', 'p01', [4, 5])
+  it('освобождение последнего куска убирает пустую пиццу с доски', () => {
+    let state = claimSlices(baseState(), 'borya', 'margherita', 1)
+    expect(state.gathering.pizzas).toHaveLength(1)
+    state = releaseSlice(state, 'borya', 'p01', 0)
+    expect(state.gathering.pizzas).toHaveLength(0)
+  })
+
+  it('смешанная пицца: вкус занимает свободную половину, при переполнении — новая пицца', () => {
+    let state = claimSlices(baseState(), 'anya', 'margherita', 1)
+    state = apply(as(state, state.hostId), {
+      type: 'SET_PIZZA_FLAVORS',
+      pizzaId: 'p01',
+      halfA: 'four_cheese',
+      halfB: 'margherita',
+    })
+    state = claimSlices(state, 'borya', 'four_cheese', 4)
+    expect(state.gathering.pizzas).toHaveLength(1)
+    expect(state.gathering.pizzas[0]?.slices.filter((slice) => slice.ownerId === 'borya')).toHaveLength(4)
+    // половина «Четыре сыра» заполнена (4/4) — 5-й кусок создаёт новую пиццу
+    state = claimSlices(state, 'borya', 'four_cheese', 1)
+    expect(state.gathering.pizzas).toHaveLength(2)
+    expect(state.gathering.pizzas[1]?.id).toBe('p02')
+    expect(state.gathering.pizzas[1]?.halfA).toBe('four_cheese')
+  })
+})
+
+describe('кусок и гонка', () => {
+  it('двое берут один вкус: куски не дублируются, последний свободный — первому, второму новая пицца', () => {
+    let state = claimSlices(baseState(), 'anya', 'margherita', 7) // p01: 7/8
+    state = as(state, 'borya')
+    state = apply(state, { type: 'CLAIM_FLAVOR_SLICE', flavor: 'margherita' }) // 8-й кусок p01
+    expect(state.gathering.pizzas[0]?.slices[7]?.ownerId).toBe('borya')
+    state = as(state, 'anya')
+    state = apply(state, { type: 'CLAIM_FLAVOR_SLICE', flavor: 'margherita' })
+    expect(state.gathering.pizzas).toHaveLength(2)
+    expect(state.gathering.pizzas[1]?.slices[0]?.ownerId).toBe('anya')
+    const owners = state.gathering.pizzas.flatMap((p) => p.slices.map((s) => s.ownerId))
+    expect(owners.filter((owner) => owner === 'anya')).toHaveLength(8)
+    expect(owners.filter((owner) => owner === 'borya')).toHaveLength(1)
+
+    const ownRelease = tryReduce(as(state, 'borya'), {
+      type: 'RELEASE_SLICE',
+      pizzaId: 'p01',
+      sliceIndex: 7,
+    })
+    expect(ownRelease.error).toBeUndefined()
+    const foreign = tryReduce(state, {
+      type: 'RELEASE_SLICE',
+      pizzaId: 'p01',
+      sliceIndex: 7,
+    })
+    expect(foreign.error).toContain('чужой')
+  })
+
+  it('COMMON у ничьих кусков в заказе, выбор вкуса после закрытия отклонён', () => {
+    let state = claimSlices(baseState(), 'anya', 'margherita', 2)
+    state = claimSlices(state, 'borya', 'margherita', 2)
+    state = claimSlices(state, 'vera', 'margherita', 2)
     state = closeEarly(state)
     const p01 = state.gathering.pizzas.find((pizza) => pizza.id === 'p01')
     expect(p01?.status).toBe('ORDERED')
@@ -59,9 +111,8 @@ describe('кусок и гонка', () => {
     expect(occupiedCount(p01!)).toBe(6)
 
     const attempt = tryReduce(as(state, 'anya'), {
-      type: 'CLAIM_SLICE',
-      pizzaId: 'p01',
-      sliceIndex: 6,
+      type: 'CLAIM_FLAVOR_SLICE',
+      flavor: 'margherita',
     })
     expect(attempt.error).toBe('Сбор уже закрыт')
     expect(attempt.state.gathering.pizzas.find((pizza) => pizza.id === 'p01')?.slices[6]?.ownerId).toBeNull()
@@ -69,36 +120,13 @@ describe('кусок и гонка', () => {
 })
 
 describe('пицца: вкусы, половины, отмена', () => {
-  it('гавайская только целиком: нельзя создать/сделать половинкой', () => {
-    const state = baseState()
-    const bad = tryReduce(as(state, state.hostId), {
-      type: 'ADD_PIZZA',
-      halfA: 'hawaiian',
-      halfB: 'margherita',
-    })
-    expect(bad.error).toContain('Гавайская только целиком')
+  it('гавайская создаётся только целиком и не редактируется с кусками', () => {
+    let state = claimSlices(baseState(), 'anya', 'hawaiian', 1)
+    const p01 = state.gathering.pizzas[0]
+    expect(p01?.halfA).toBe('hawaiian')
+    expect(p01?.halfB).toBe('hawaiian')
 
-    const good = addPizza(state, 'hawaiian', 'hawaiian')
-    expect(good.state.gathering.pizzas.find((p) => p.id === good.pizzaId)?.halfA).toBe('hawaiian')
-
-    const badEdit = tryReduce(as(good.state, state.hostId), {
-      type: 'SET_PIZZA_FLAVORS',
-      pizzaId: 'p01',
-      halfA: 'hawaiian',
-      halfB: 'margherita',
-    })
-    expect(badEdit.error).toContain('Гавайская только целиком')
-
-    const wholeHawaiian = apply(as(good.state, state.hostId), {
-      type: 'SET_PIZZA_FLAVORS',
-      pizzaId: 'p01',
-      halfA: 'hawaiian',
-      halfB: 'hawaiian',
-    })
-    expect(wholeHawaiian.gathering.pizzas.find((p) => p.id === 'p01')?.halfA).toBe('hawaiian')
-
-    const claimed = claim(wholeHawaiian, 'anya', 'p01', [0])
-    const changeOccupied = tryReduce(as(claimed, state.hostId), {
+    const changeOccupied = tryReduce(as(state, state.hostId), {
       type: 'SET_PIZZA_FLAVORS',
       pizzaId: 'p01',
       halfA: 'margherita',
@@ -106,17 +134,22 @@ describe('пицца: вкусы, половины, отмена', () => {
     })
     expect(changeOccupied.error).toContain('только пока пицца пуста')
 
-    const emptyHawaiian = apply(as(wholeHawaiian, state.hostId), {
+    const margState = claimSlices(baseState(), 'anya', 'margherita', 1)
+    const hawaiianHalf = tryReduce(as(margState, margState.hostId), {
       type: 'SET_PIZZA_FLAVORS',
       pizzaId: 'p01',
-      halfA: 'margherita',
+      halfA: 'hawaiian',
       halfB: 'margherita',
     })
-    expect(emptyHawaiian.gathering.pizzas.find((p) => p.id === 'p01')?.halfA).toBe('margherita')
+    expect(hawaiianHalf.error).toContain('Гавайская только целиком')
+
+    // освободили единственный кусок — пицца ушла с доски
+    state = releaseSlice(state, 'anya', 'p01', 0)
+    expect(state.gathering.pizzas).toHaveLength(0)
   })
 
   it('занятая половина заблокирована, пустая редактируется', () => {
-    let state = claim(baseState(), 'anya', 'p01', [0]) // p01: right (halfB) занята
+    let state = claimSlices(baseState(), 'anya', 'margherita', 1) // p01: slice 0 — правая половина
     const host = as(state, state.hostId)
     const locked = tryReduce(host, {
       type: 'SET_PIZZA_FLAVORS',
@@ -137,57 +170,56 @@ describe('пицца: вкусы, половины, отмена', () => {
     expect(p01?.halfB).toBe('margherita')
   })
 
-  it('отмена занятой пиццы освобождает куски и запрещает claim', () => {
-    let state = claim(baseState(), 'anya', 'p01', [0, 1])
+  it('отмена занятой пиццы освобождает куски; новый выбор вкуса создаёт новую пиццу', () => {
+    let state = claimSlices(baseState(), 'anya', 'margherita', 2)
     state = as(state, state.hostId)
     state = apply(state, { type: 'CANCEL_PIZZA', pizzaId: 'p01' })
     const p01 = state.gathering.pizzas.find((p) => p.id === 'p01')
     expect(p01?.status).toBe('CANCELLED')
     expect(p01?.slices.every((slice) => slice.ownerId === null)).toBe(true)
     state = as(state, 'anya')
-    const attempt = tryReduce(state, { type: 'CLAIM_SLICE', pizzaId: 'p01', sliceIndex: 0 })
-    expect(attempt.error).toContain('Пицца отменена')
+    state = apply(state, { type: 'CLAIM_FLAVOR_SLICE', flavor: 'margherita' })
+    expect(state.gathering.pizzas.map((p) => p.id)).toEqual(['p01', 'p02'])
+    expect(state.gathering.pizzas[1]?.status).toBe('ACTIVE')
+    expect(state.gathering.pizzas[1]?.slices[0]?.ownerId).toBe('anya')
   })
 
-  it('убирать можно только пустую/отменённую пиццу', () => {
-    let state = baseState()
-    const host = as(state, state.hostId)
-    const removed = apply(host, { type: 'REMOVE_PIZZA', pizzaId: 'p01' })
-    expect(removed.gathering.pizzas.map((p) => p.id)).toEqual(['p02'])
-
-    state = claim(removed, 'anya', 'p02', [0])
-    const blocked = tryReduce(as(state, state.hostId), { type: 'REMOVE_PIZZA', pizzaId: 'p02' })
+  it('убирать можно только отменённую/пустую пиццу', () => {
+    let state = claimSlices(baseState(), 'anya', 'margherita', 1)
+    const blocked = tryReduce(as(state, state.hostId), { type: 'REMOVE_PIZZA', pizzaId: 'p01' })
     expect(blocked.error).toContain('не пуста')
+
+    state = as(state, state.hostId)
+    state = apply(state, { type: 'CANCEL_PIZZA', pizzaId: 'p01' })
+    state = apply(state, { type: 'REMOVE_PIZZA', pizzaId: 'p01' })
+    expect(state.gathering.pizzas).toHaveLength(0)
   })
 })
 
 describe('участник: уход, возврат, фолбэк', () => {
   it('уход до закрытия освобождает куски и стирает фолбэк; возврат не восстанавливает', () => {
-    let state = claim(baseState(), 'borya', 'p02', [0, 1, 2])
+    let state = claimSlices(baseState(), 'borya', 'pepperoni', 3)
     state = setFallback(state, 'borya', 'mushroom', 'margherita')
     state = as(state, 'borya')
     state = apply(state, { type: 'LEAVE' })
     const borya = state.participants.find((p) => p.id === 'borya')
     expect(borya?.status).toBe('LEFT')
     expect(borya?.fallback).toBeNull()
-    expect(state.gathering.pizzas.every((p) => p.slices.every((s) => s.ownerId !== 'borya'))).toBe(
-      true,
-    )
-    const claimWhileLeft = tryReduce(state, { type: 'CLAIM_SLICE', pizzaId: 'p02', sliceIndex: 0 })
+    // пустая пицца ушла с доски
+    expect(state.gathering.pizzas).toHaveLength(0)
+    const claimWhileLeft = tryReduce(state, { type: 'CLAIM_FLAVOR_SLICE', flavor: 'pepperoni' })
     expect(claimWhileLeft.error).toContain('вернитесь в сбор')
 
     state = apply(state, { type: 'REJOIN' })
     expect(state.participants.find((p) => p.id === 'borya')?.status).toBe('ACTIVE')
     expect(state.participants.find((p) => p.id === 'borya')?.fallback).toBeNull()
-    expect(state.gathering.pizzas.every((p) => p.slices.every((s) => s.ownerId !== 'borya'))).toBe(
-      true,
-    )
+    expect(state.gathering.pizzas).toHaveLength(0)
   })
 
   it('уход после закрытия: долг заморожен, возврат read-only', () => {
-    let state = claim(baseState(), 'anya', 'p01', [0, 1])
-    state = claim(state, 'borya', 'p01', [2, 3])
-    state = claim(state, 'vera', 'p01', [4, 5])
+    let state = claimSlices(baseState(), 'anya', 'margherita', 2)
+    state = claimSlices(state, 'borya', 'margherita', 2)
+    state = claimSlices(state, 'vera', 'margherita', 2)
     state = closeEarly(state)
     const beforeMoney = money(state)
     const beforeBank = state.bank.totalKopecks
@@ -202,7 +234,7 @@ describe('участник: уход, возврат, фолбэк', () => {
 
     state = apply(state, { type: 'REJOIN' })
     expect(state.participants.find((p) => p.id === 'borya')?.status).toBe('ACTIVE')
-    const attempt = tryReduce(state, { type: 'CLAIM_SLICE', pizzaId: 'p01', sliceIndex: 6 })
+    const attempt = tryReduce(state, { type: 'CLAIM_FLAVOR_SLICE', flavor: 'margherita' })
     expect(attempt.error).toBe('Сбор уже закрыт')
   })
 
@@ -226,10 +258,14 @@ describe('участник: уход, возврат, фолбэк', () => {
 })
 
 describe('хост и ростер', () => {
-  it('финансовые/хост-действия только для хоста', () => {
+  it('участник может взять вкус сам, а хост-действия только у хоста', () => {
     let state = as(baseState(), 'borya')
+    const claimed = tryReduce(state, { type: 'CLAIM_FLAVOR_SLICE', flavor: 'pepperoni' })
+    expect(claimed.error).toBeUndefined()
+    state = claimed.state
+    expect(state.gathering.pizzas).toHaveLength(1)
+
     for (const event of [
-      { type: 'ADD_PIZZA', halfA: 'margherita', halfB: 'margherita' },
       { type: 'CANCEL_PIZZA', pizzaId: 'p01' },
       { type: 'REMOVE_PIZZA', pizzaId: 'p01' },
       { type: 'EXTEND_DEADLINE', deadline: state.gathering.deadline + 60000 },
@@ -270,7 +306,6 @@ describe('хост и ростер', () => {
     expect(over.error).toContain('лимит')
     expect(over.state.participants).toHaveLength(30)
 
-    // демо-переключатель персон не ограничен лимитом ростера
     const switched = apply(state, { type: 'SET_ACTOR', actorId: 'custom-01' })
     expect(switched.actorId).toBe('custom-01')
 
@@ -283,17 +318,11 @@ describe('хост и ростер', () => {
 
   it('отмена пиццы пересчитывает живые суммы и пишет изменения в лог', () => {
     let state = baseState()
-    for (let i = 0; i < 3; i += 1) {
-      if (i > 0) {
-        const added = addPizza(state, 'margherita', 'margherita')
-        state = added.state
-      }
-      const pizzaId = state.gathering.pizzas[i]?.id
-      if (!pizzaId) throw new Error('no pizza')
-      state = claim(state, 'anya', pizzaId, [0, 1])
-      state = claim(state, 'borya', pizzaId, [2, 3])
-      state = claim(state, 'vera', pizzaId, [4, 5])
+    const eaters = ['anya', 'borya', 'vera']
+    for (let i = 0; i < 22; i += 1) {
+      state = claimSlices(state, eaters[i % eaters.length]!, 'margherita', 1)
     }
+    expect(state.gathering.pizzas).toHaveLength(3)
     expect(money(state).discountPercent).toBe(5)
     const before = money(state).persons.anya?.exactKopecks
     const logCountBefore = state.gathering.log.length
@@ -307,7 +336,3 @@ describe('хост и ростер', () => {
     expect(cancelLog?.changes?.some((change) => change.personId === 'anya')).toBe(true)
   })
 })
-
-export function cloneForTamper(state: AppState): AppState {
-  return structuredClone(state)
-}

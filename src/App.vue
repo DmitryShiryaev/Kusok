@@ -5,6 +5,7 @@ import { formatKopecks, formatKopecksExact } from './core/format'
 import { pizzaLabel } from './core/menu'
 import type { AppEvent, AppState, MoneyBreakdown } from './core/types'
 import ActorControls from './components/ActorControls.vue'
+import FlavorPicker from './components/FlavorPicker.vue'
 import HostPanel from './components/HostPanel.vue'
 import LogPanel from './components/LogPanel.vue'
 import MoneyPanel from './components/MoneyPanel.vue'
@@ -34,6 +35,16 @@ async function dispatch(event: AppEvent) {
   state.value = result.state
   if (result.error) {
     showToast(result.error, 'error')
+  }
+  return result
+}
+
+async function claimFlavor(flavor: string) {
+  const result = await dispatch({ type: 'CLAIM_FLAVOR_SLICE', flavor })
+  if (!result.error && result.changed) {
+    const entries = result.state.gathering.log
+    const last = entries[entries.length - 1]
+    if (last && last.kind === 'claim') showToast(last.text, 'info')
   }
 }
 
@@ -277,9 +288,14 @@ async function copySummary() {
       @set-fallback="dispatch({ type: 'SET_FALLBACK', fromFlavor: $event?.fromFlavor ?? null, toFlavor: $event?.toFlavor ?? null })"
     />
 
+    <FlavorPicker
+      :state="state"
+      @claim-flavor="claimFlavor"
+      @release-slice="dispatch({ type: 'RELEASE_SLICE', pizzaId: $event.pizzaId, sliceIndex: $event.sliceIndex })"
+    />
+
     <HostPanel
       :state="state"
-      @add-pizza="dispatch({ type: 'ADD_PIZZA', halfA: $event.halfA, halfB: $event.halfB })"
       @add-participant="dispatch({ type: 'ADD_PARTICIPANT', name: $event })"
       @extend-deadline="dispatch({ type: 'EXTEND_DEADLINE', deadline: $event })"
       @close-early="dispatch({ type: 'CLOSE_EARLY' })"
@@ -293,8 +309,9 @@ async function copySummary() {
         <div class="section-head">
           <h2 id="pizzas-title">Пиццы {{ state.gathering.pizzas.length ? `(${state.gathering.pizzas.length})` : '' }}</h2>
           <p>
-            Нажмите на кусок, чтобы взять его, и ещё раз — чтобы освободить. Пицца уходит в заказ,
-            если набрала 6 из 8 кусков.
+            Доска строится сама из выбранных кусков: вкус выбирается выше, кусок попадает в
+            подходящую пиццу или создаёт новую. Свой кусок на доске можно освободить нажатием.
+            Пицца уходит в заказ, если набрала 6 из 8 кусков.
           </p>
           <p v-if="actor?.status === 'LEFT'" class="section-warning">
             Вы вышли из сбора: куски брать нельзя, пока не вернётесь.
@@ -309,7 +326,6 @@ async function copySummary() {
             :state="state"
             :money="money"
             :is-host="isHost"
-            @claim="dispatch({ type: 'CLAIM_SLICE', pizzaId: $event.pizzaId, sliceIndex: $event.sliceIndex })"
             @release="dispatch({ type: 'RELEASE_SLICE', pizzaId: $event.pizzaId, sliceIndex: $event.sliceIndex })"
             @set-flavors="dispatch({ type: 'SET_PIZZA_FLAVORS', pizzaId: $event.pizzaId, halfA: $event.halfA, halfB: $event.halfB })"
             @cancel-pizza="dispatch({ type: 'CANCEL_PIZZA', pizzaId: $event })"
@@ -317,7 +333,10 @@ async function copySummary() {
           />
         </div>
         <div v-else class="empty-pizzas card">
-          <p>В сборе пока нет пицц. Хост может добавить пиццу в панели хоста.</p>
+          <p>
+            На доске пока нет пицц. Выберите вкус куска в блоке «Взять кусок» — подходящая пицца
+            появится автоматически.
+          </p>
         </div>
       </section>
 

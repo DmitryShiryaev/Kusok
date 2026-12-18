@@ -25,7 +25,6 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  (event: 'claim', payload: { pizzaId: string; sliceIndex: number }): void
   (event: 'release', payload: { pizzaId: string; sliceIndex: number }): void
   (event: 'set-flavors', payload: { pizzaId: string; halfA: string; halfB: string }): void
   (event: 'cancel-pizza', pizzaId: string): void
@@ -167,6 +166,14 @@ function stateFor(index: number): SliceState {
 const seatsDisabled = computed(
   () => props.pizza.status !== 'ACTIVE' || props.state.gathering.status !== 'OPEN',
 )
+
+function seatDisabled(index: number): boolean {
+  if (seatsDisabled.value) return true
+  const state = stateFor(index)
+  const owner = ownerFor(index)
+  // Свободные куски занимаются через меню вкусов; на доске кликабелен только свой кусок (освободить).
+  return !(state === 'CLAIMED' && owner?.id === props.state.actorId)
+}
 
 const pizzaMoney = computed(() => props.money.pizzas[props.pizza.id] ?? null)
 
@@ -384,10 +391,9 @@ function doRemove() {
             :flavor-name="sliceLabelForIndex(index - 1)"
             :pizza-name="label"
             :is-own="ownerFor(index - 1)?.id === state.actorId"
-            :disabled="seatsDisabled"
+            :disabled="seatDisabled(index - 1)"
             :x="seatPositions[index - 1]?.x ?? 95"
             :y="seatPositions[index - 1]?.y ?? 95"
-            @claim="emit('claim', { pizzaId: pizza.id, sliceIndex: index - 1 })"
             @release="emit('release', { pizzaId: pizza.id, sliceIndex: index - 1 })"
           />
         </div>

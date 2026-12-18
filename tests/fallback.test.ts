@@ -1,25 +1,25 @@
 import { describe, expect, it } from 'vitest'
-import type { AppEvent, AppState } from '../src/core'
 import {
-  addPizza,
   apply,
   as,
   baseState,
-  claim,
+  claimSlices,
   closeEarly,
   expectMoneyInvariants,
   money,
+  releaseSlice,
   setFallback,
 } from './helpers'
 
-describe('автофолбэк', () => {
+describe('автофолбэк на автогенерируемой доске', () => {
   it('Боря: 3 пепперони не набрались → перенос на маргариту, пицца спасена', () => {
     let state = baseState()
-    // p02 пепперони — 3 куска Бори; p01 маргарита — 3 куска у других
-    state = claim(state, 'borya', 'p02', [0, 1, 2])
-    state = claim(state, 'anya', 'p01', [0])
-    state = claim(state, 'vera', 'p01', [1])
-    state = claim(state, 'dasha', 'p01', [2])
+    // маргарита набрала 3 куска (p01), пепперони Бори — 3 куска (p02, создана автоматически)
+    state = claimSlices(state, 'anya', 'margherita', 1)
+    state = claimSlices(state, 'vera', 'margherita', 1)
+    state = claimSlices(state, 'dasha', 'margherita', 1)
+    state = claimSlices(state, 'borya', 'pepperoni', 3)
+    expect(state.gathering.pizzas.map((p) => p.id)).toEqual(['p01', 'p02'])
     state = closeEarly(state)
 
     expect(state.gathering.status).toBe('CLOSED_ORDER')
@@ -41,54 +41,63 @@ describe('автофолбэк', () => {
     expect(p02?.status).toBe('CANCELLED')
     expect(p02?.slices.every((slice) => slice.ownerId === null)).toBe(true)
     expect(state.gathering.result?.eaters).toEqual(['anya', 'borya', 'dasha', 'vera'])
-    expect(state.gathering.log.some((entry) => entry.text.includes('перенесены на «Маргарита»'))).toBe(
-      true,
-    )
+    expect(
+      state.gathering.log.some((entry) => entry.text.includes('перенесены на «Маргарита»')),
+    ).toBe(true)
     expectMoneyInvariants(money(state))
   })
 
-  it('цель: больше свободных кусков toFlavor → меньше id', () => {
+  it('цель фолбэка: больше свободных кусков toFlavor важнее меньшего id', () => {
     let state = baseState()
-    // p01 маргарита: 3 занято (anya) → свободно 5, после +3 = 6 — цель
-    state = claim(state, 'anya', 'p01', [0, 1, 2])
-    // p02 пепперони: 3 Бори — провалится
-    state = claim(state, 'borya', 'p02', [0, 1, 2])
-    // p03 маргарита (добавим третьей? порядок id: p01, p02, затем p03)
-    const added = addPizza(state, 'margherita', 'margherita')
-    state = added.state
-    const p03 = added.pizzaId
-    // p03: 4 занято (vera/dasha) → свободно 4, после +3 = 7 — тоже цель
-    state = claim(state, 'vera', p03, [0, 1])
-    state = claim(state, 'dasha', p03, [2, 3])
-    // у p01 свободно 5 > 4, поэтому цель p01 (даже если id меньше и так)
+    // p01 маргарита: 8 кусков anya, затем dasha/vera создают p02 (4 занято, 4 свободно)
+    state = claimSlices(state, 'anya', 'margherita', 8)
+    state = claimSlices(state, 'dasha', 'margherita', 2)
+    state = claimSlices(state, 'vera', 'margherita', 2)
+    // anya освобождает 3 куска в p01 → p01: 5 занято/3 свободно; p02: 4 занято/4 свободно
+    for (const sliceIndex of [0, 1, 2]) {
+      state = releaseSlice(state, 'anya', 'p01', sliceIndex)
+    }
+    state = claimSlices(state, 'borya', 'pepperoni', 3) // p03
+    state = closeEarly(state)
+    const fallback = state.gathering.result?.fallbacks[0]
+    expect(fallback).toMatchObject({
+      personId: 'borya',
+      targetPizzaId: 'p02',
+      reason: 'moved',
+      sourcePizzaIds: ['p03'],
+    })
+    expect(state.gathering.status).toBe('CLOSED_ORDER')
+    const p02 = state.gathering.pizzas.find((pizza) => pizza.id === 'p02')
+    expect(p02?.status).toBe('ORDERED')
+    expect(p02?.slices.filter((slice) => slice.ownerId === 'borya')).toHaveLength(3)
+    expectMoneyInvariants(money(state))
+  })
+
+  it('цель фолбэка: при равных свободных кусках — меньший id', () => {
+    let state = baseState()
+    state = claimSlices(state, 'anya', 'margherita', 8)
+    state = claimSlices(state, 'dasha', 'margherita', 2)
+    state = claimSlices(state, 'vera', 'margherita', 2)
+    // p01: 4 занято/4 свободно; p02: 4 занято/4 свободно
+    for (const sliceIndex of [0, 1, 2, 3]) {
+      state = releaseSlice(state, 'anya', 'p01', sliceIndex)
+    }
+    state = claimSlices(state, 'borya', 'pepperoni', 3) // p03
     state = closeEarly(state)
     expect(state.gathering.result?.fallbacks[0]?.targetPizzaId).toBe('p01')
-
-    // Теперь равные свободные места: p01 и p03 по 3 занятых (свободно 5) → меньший id p01.
-    let state2 = baseState()
-    state2 = claim(state2, 'anya', 'p01', [0, 1, 2])
-    state2 = claim(state2, 'borya', 'p02', [0, 1, 2])
-    const added2 = addPizza(state2, 'margherita', 'margherita')
-    state2 = added2.state
-    state2 = claim(state2, 'vera', added2.pizzaId, [0, 1, 2])
-    state2 = closeEarly(state2)
-    expect(state2.gathering.result?.fallbacks[0]?.targetPizzaId).toBe('p01')
   })
 
   it('спасённая пицца не становится источником для следующего фолбэка (Боря → Глеб)', () => {
     let state = baseState()
-    // p02 пепперони: Боря 3
-    state = claim(state, 'borya', 'p02', [0, 1, 2])
     // p01 маргарита: Глеб 3 + Вера 1 = 4; Боря добавит 3 → 7, спасена
-    state = claim(state, 'gleb', 'p01', [0, 1, 2])
-    state = claim(state, 'vera', 'p01', [3])
-    // p03 четыре сыра: Игорь 2 + Катя 1 = 3 — провалится
-    const added = addPizza(state, 'four_cheese', 'four_cheese')
-    state = added.state
-    state = claim(state, 'igor', added.pizzaId, [0, 1])
-    state = claim(state, 'katya', added.pizzaId, [2])
-    // Глеб: маргарита → четыре сыра
-    state = applyFallback(state, 'gleb', 'margherita', 'four_cheese')
+    state = claimSlices(state, 'gleb', 'margherita', 3)
+    state = claimSlices(state, 'vera', 'margherita', 1)
+    // p02 пепперони: Боря 3 (создаётся авто)
+    state = claimSlices(state, 'borya', 'pepperoni', 3)
+    // p03 четыре сыра: Игорь 2 + Катя 1 = 3
+    state = claimSlices(state, 'igor', 'four_cheese', 2)
+    state = claimSlices(state, 'katya', 'four_cheese', 1)
+    state = setFallback(state, 'gleb', 'margherita', 'four_cheese')
     state = closeEarly(state)
     expect(state.gathering.status).toBe('CLOSED_ORDER')
     const p01 = state.gathering.pizzas.find((pizza) => pizza.id === 'p01')
@@ -96,36 +105,33 @@ describe('автофолбэк', () => {
     expect(p01?.slices.filter((slice) => slice.ownerId === 'gleb')).toHaveLength(3)
     expect(state.gathering.result?.fallbacks.map((f) => f.personId)).toEqual(['borya'])
     expect(state.gathering.result?.eaters).toEqual(['borya', 'gleb', 'vera'])
-    expect(state.gathering.pizzas.find((pizza) => pizza.id === added.pizzaId)?.status).toBe(
-      'CANCELLED',
-    )
+    expect(state.gathering.pizzas.find((pizza) => pizza.id === 'p03')?.status).toBe('CANCELLED')
     expectMoneyInvariants(money(state))
   })
 
-  it('нет цели → куски освобождены, пицца отменена', () => {
+  it('нет цели → куски освобождены, пиццы отменены', () => {
     let state = baseState()
-    state = claim(state, 'borya', 'p02', [0, 1, 2])
-    // p01 = 1/8, после +3 = 4 <6 — не цель
-    state = claim(state, 'anya', 'p01', [0])
+    state = claimSlices(state, 'borya', 'pepperoni', 3) // p01 3/8
+    state = claimSlices(state, 'anya', 'margherita', 1) // p02 1/8, +3 = 4 < 6 — не цель
     state = closeEarly(state)
     expect(state.gathering.status).toBe('CLOSED_NO_ORDER')
     expect(state.gathering.result?.fallbacks[0]).toMatchObject({
       personId: 'borya',
       targetPizzaId: null,
       reason: 'no_target',
+      sourcePizzaIds: ['p01'],
     })
     expect(state.gathering.pizzas.every((pizza) => pizza.status === 'CANCELLED')).toBe(true)
-    expect(state.gathering.pizzas.every((pizza) => pizza.slices.every((slice) => !slice.ownerId))).toBe(
-      true,
-    )
+    expect(
+      state.gathering.pizzas.every((pizza) => pizza.slices.every((slice) => !slice.ownerId)),
+    ).toBe(true)
   })
 
   it('минимум 3 считается ПОСЛЕ фолбэков: 2 едока → NO_ORDER, копилка не тронута', () => {
     let state = baseState()
     state.bank.totalKopecks = 500
-    state = claim(state, 'borya', 'p02', [0, 1, 2])
-    state = claim(state, 'anya', 'p01', [0, 1, 2])
-    // после фолбэка p01 6/8, но едоков всего 2 (anya, borya)
+    state = claimSlices(state, 'anya', 'margherita', 3) // p01
+    state = claimSlices(state, 'borya', 'pepperoni', 3) // p02
     state = closeEarly(state)
     expect(state.gathering.status).toBe('CLOSED_NO_ORDER')
     expect(state.gathering.result?.fallbacks[0]).toMatchObject({
@@ -141,48 +147,31 @@ describe('автофолбэк', () => {
 
   it('фолбэк не может выбрать CANCELLED-пиццу целью', () => {
     let state = baseState()
-    // p01 маргарита отменена хостом (пустая)
-    state = as(state, state.hostId)
-    state = applySimple(state, { type: 'CANCEL_PIZZA', pizzaId: 'p01' })
-    // p02 пепперони: Боря 3 — провалится; p01 отменена и не цель
-    state = claim(state, 'borya', 'p02', [0, 1, 2])
+    state = claimSlices(state, 'anya', 'margherita', 1) // p01
+    state = apply(as(state, state.hostId), { type: 'CANCEL_PIZZA', pizzaId: 'p01' })
+    state = claimSlices(state, 'borya', 'pepperoni', 3) // p02: p01 отменена и не цель
     state = closeEarly(state)
     expect(state.gathering.result?.fallbacks[0]).toMatchObject({
       targetPizzaId: null,
       reason: 'no_target',
+      sourcePizzaIds: ['p02'],
     })
   })
 
   it('настройка фолбэка: задаётся только ACTIVE+OPEN, стирается при уходе', () => {
     let state = baseState()
-    state = applyFallback(state, 'anya', 'pepperoni', 'margherita')
+    state = setFallback(state, 'anya', 'pepperoni', 'margherita')
     expect(state.participants.find((p) => p.id === 'anya')?.fallback).toEqual({
       fromFlavor: 'pepperoni',
       toFlavor: 'margherita',
     })
-    // у Бори сид
     expect(state.participants.find((p) => p.id === 'borya')?.fallback).toEqual({
       fromFlavor: 'pepperoni',
       toFlavor: 'margherita',
     })
-    // уход стирает
-    state = applySimple(as(state, 'borya'), { type: 'LEAVE' })
+    state = apply(as(state, 'borya'), { type: 'LEAVE' })
     expect(state.participants.find((p) => p.id === 'borya')?.fallback).toBeNull()
-    // возврат не восстанавливает
-    state = applySimple(as(state, 'borya'), { type: 'REJOIN' })
+    state = apply(as(state, 'borya'), { type: 'REJOIN' })
     expect(state.participants.find((p) => p.id === 'borya')?.fallback).toBeNull()
   })
 })
-
-function applyFallback(
-  state: AppState,
-  actorId: string,
-  fromFlavor: string,
-  toFlavor: string,
-): AppState {
-  return setFallback(state, actorId, fromFlavor, toFlavor)
-}
-
-function applySimple(state: AppState, event: AppEvent): AppState {
-  return apply(state, event)
-}

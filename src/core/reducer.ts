@@ -86,6 +86,56 @@ function releaseAllSlices(pizza: Pizza): number {
   return released
 }
 
+function makePizza(id: string, halfA: string, halfB: string): Pizza {
+  return {
+    id,
+    halfA,
+    halfB,
+    status: 'ACTIVE',
+    slices: Array.from({ length: SLICES_PER_PIZZA }, (_, index) => ({
+      index,
+      ownerId: null,
+    })),
+  }
+}
+
+/**
+ * Ищет активную пиццу, в которой есть свободный кусок нужного вкуса.
+ * Пиццы и куски перебираются детерминированно по строковому id.
+ */
+function findFreeSliceForFlavor(
+  state: AppState,
+  flavor: FlavorId,
+): { pizza: Pizza; sliceIndex: number } | null {
+  const pizzas = [...state.gathering.pizzas].sort((a, b) => compareIds(a.id, b.id))
+  for (const pizza of pizzas) {
+    if (pizza.status !== 'ACTIVE') continue
+    const freeSlices = pizza.slices
+      .filter(
+        (slice) =>
+          slice.ownerId === null && sliceFlavorId(pizza, slice.index) === flavor,
+      )
+      .sort((a, b) => compareIds(sliceId(pizza.id, a.index), sliceId(pizza.id, b.index)))
+    const first = freeSlices[0]
+    if (first) return { pizza, sliceIndex: first.index }
+  }
+  return null
+}
+
+/** Доска генерируется из выбранных кусков: пустые активные пиццы исчезают. */
+function removeEmptyActivePizzas(state: AppState): string[] {
+  const removed: string[] = []
+  const pizzas = state.gathering.pizzas
+  for (let index = pizzas.length - 1; index >= 0; index -= 1) {
+    const pizza = pizzas[index]
+    if (pizza && pizza.status === 'ACTIVE' && occupiedCount(pizza) === 0) {
+      pizzas.splice(index, 1)
+      removed.push(pizza.id)
+    }
+  }
+  return removed.reverse()
+}
+
 function formatPizzaLog(pizza: Pizza): string {
   return `${pizzaLabel(pizza)} (${pizza.id})`
 }
@@ -475,7 +525,7 @@ export function reduce(original: AppState, event: AppEvent): ReduceResult {
     state.actorId === state.hostId ? null : 'Это действие доступно только хосту'
 
   switch (event.type) {
-    case 'CLAIM_SLICE': {
+    case 'CLAIM_FLAVOR_SLICE': {
       const openError = requireOpen()
       if (openError) return fail(openError)
       const actor = findParticipant(state, state.actorId)
@@ -483,31 +533,34 @@ export function reduce(original: AppState, event: AppEvent): ReduceResult {
       if (actor.status !== 'ACTIVE') {
         return fail('Вы вышли из сбора — сначала вернитесь в сбор')
       }
-      const pizza = findPizza(state, event.pizzaId)
-      if (!pizza) return fail('Пицца не найдена')
-      if (pizza.status !== 'ACTIVE') {
-        return fail(
-          pizza.status === 'CANCELLED'
-            ? 'Пицца отменена — её куски взять нельзя'
-            : 'Заказ уже отправлен — кусок изменить нельзя',
-        )
+      if (!getMenuPizza(event.flavor)) return fail('Неизвестный вкус')
+      const suitable = findFreeSliceForFlavor(state, event.flavor)
+      let pizza: Pizza
+      let sliceIndex: number
+      let created = false
+      if (suitable) {
+        pizza = suitable.pizza
+        sliceIndex = suitable.sliceIndex
+      } else {
+        const seq = state.gathering.nextPizzaSeq
+        const id = `p${String(seq).padStart(2, '0')}`
+        state.gathering.nextPizzaSeq = seq + 1
+        pizza = makePizza(id, event.flavor, event.flavor)
+        state.gathering.pizzas.push(pizza)
+        sliceIndex = 0
+        created = true
       }
-      const slice = pizza.slices[event.sliceIndex]
+      const slice = pizza.slices[sliceIndex]
       if (!slice) return fail('Кусок не найден')
-      if (slice.ownerId) {
-        if (slice.ownerId === actor.id) {
-          return fail('Кусок уже ваш — нажмите ещё раз, чтобы освободить')
-        }
-        const owner = findParticipant(state, slice.ownerId)
-        return fail(`Кусок занят: ${owner?.name ?? slice.ownerId}`)
-      }
       slice.ownerId = actor.id
-      const flavor = flavorName(sliceFlavorId(pizza, slice.index))
+      const flavorLabel = flavorName(event.flavor)
       return ok({
         kind: 'claim',
         personId: actor.id,
         pizzaId: pizza.id,
-        text: `${actor.name}: взят кусок ${slice.index + 1} «${flavor}» — ${formatPizzaLog(pizza)}`,
+        text: created
+          ? `${actor.name}: взят кусок «${flavorLabel}» · создана пицца ${formatPizzaLog(pizza)} · ${formatKopecks(pizzaTotalKopecks(pizza))}`
+          : `${actor.name}: взят кусок ${sliceIndex + 1} «${flavorLabel}» — ${formatPizzaLog(pizza)}`,
       })
     }
 
@@ -525,11 +578,17 @@ export function reduce(original: AppState, event: AppEvent): ReduceResult {
       if (slice.ownerId !== actor.id) return fail('Это чужой кусок')
       slice.ownerId = null
       const flavor = flavorName(sliceFlavorId(pizza, slice.index))
+      let text = `${actor.name}: освобождён кусок ${slice.index + 1} «${flavor}» — ${formatPizzaLog(pizza)}`
+      if (occupiedCount(pizza) === 0) {
+        const index = state.gathering.pizzas.findIndex((item) => item.id === pizza.id)
+        if (index >= 0) state.gathering.pizzas.splice(index, 1)
+        text += ' · пустая пицца убрана с доски'
+      }
       return ok({
         kind: 'release',
         personId: actor.id,
         pizzaId: pizza.id,
-        text: `${actor.name}: освобождён кусок ${slice.index + 1} «${flavor}» — ${formatPizzaLog(pizza)}`,
+        text,
       })
     }
 
@@ -548,6 +607,7 @@ export function reduce(original: AppState, event: AppEvent): ReduceResult {
             }
           }
         }
+        const removedPizzas = removeEmptyActivePizzas(state)
         actor.fallback = null
         actor.status = 'LEFT'
         return ok({
@@ -555,7 +615,7 @@ export function reduce(original: AppState, event: AppEvent): ReduceResult {
           personId: actor.id,
           text:
             released > 0
-              ? `${actor.name}: выход из сбора — освобождено кусков: ${released}, фолбэк стёрт`
+              ? `${actor.name}: выход из сбора — освобождено кусков: ${released}${removedPizzas.length > 0 ? `, пустых пицц убрано: ${removedPizzas.length}` : ''}, фолбэк стёрт`
               : `${actor.name}: выход из сбора — фолбэк стёрт`,
         })
       }
@@ -650,34 +710,6 @@ export function reduce(original: AppState, event: AppEvent): ReduceResult {
       return ok({
         kind: 'participant',
         text: `Хост добавил(а) участника: ${name} (${id})`,
-      })
-    }
-
-    case 'ADD_PIZZA': {
-      const openError = requireOpen()
-      if (openError) return fail(openError)
-      const hostError = requireHost()
-      if (hostError) return fail(hostError)
-      const validation = validateFlavors(event.halfA, event.halfB)
-      if (!validation.ok) return fail(validation.error)
-      const seq = state.gathering.nextPizzaSeq
-      const id = `p${String(seq).padStart(2, '0')}`
-      state.gathering.nextPizzaSeq = seq + 1
-      const pizza: Pizza = {
-        id,
-        halfA: event.halfA,
-        halfB: event.halfB,
-        status: 'ACTIVE',
-        slices: Array.from({ length: SLICES_PER_PIZZA }, (_, index) => ({
-          index,
-          ownerId: null,
-        })),
-      }
-      state.gathering.pizzas.push(pizza)
-      return ok({
-        kind: 'host',
-        pizzaId: pizza.id,
-        text: `Хост добавил пиццу ${formatPizzaLog(pizza)} · ${formatKopecks(pizzaTotalKopecks(pizza))}`,
       })
     }
 

@@ -6,13 +6,11 @@ import {
   discountPercentFor,
 } from '../src/core/money'
 import { baseSliceKopecks, halfPriceKopecks, pizzaTotalKopecks } from '../src/core/menu'
-import type { AppEvent, AppState } from '../src/core'
 import {
-  addPizza,
   apply,
   as,
   baseState,
-  claim,
+  claimSlices,
   closeEarly,
   expectMoneyInvariants,
   money,
@@ -90,9 +88,10 @@ describe('деньги: помощники', () => {
 describe('деньги: сборка заказа', () => {
   it('6/8 одного вкуса: 690/6 = 115 ₽ за кусок, два COMMON, инварианты', () => {
     let state = baseState()
-    state = claim(state, 'anya', 'p01', [0, 1])
-    state = claim(state, 'borya', 'p01', [2, 3])
-    state = claim(state, 'vera', 'p01', [4, 5])
+    state = claimSlices(state, 'anya', 'margherita', 2)
+    state = claimSlices(state, 'borya', 'margherita', 2)
+    state = claimSlices(state, 'vera', 'margherita', 2)
+    expect(state.gathering.pizzas).toHaveLength(1)
     const live = money(state)
     expect(live.orderedPizzaIds).toEqual(['p01'])
     expect(live.persons.anya?.pizzaKopecks).toBe(23000)
@@ -103,7 +102,6 @@ describe('деньги: сборка заказа', () => {
     state = closeEarly(state)
     expect(state.gathering.status).toBe('CLOSED_ORDER')
     expect(state.gathering.pizzas.find((p) => p.id === 'p01')?.status).toBe('ORDERED')
-    expect(state.gathering.pizzas.find((p) => p.id === 'p02')?.status).toBe('CANCELLED')
     const final = money(state)
     expect(final.persons.anya?.payableKopecks).toBe(32700)
     expect(final.persons.anya?.contributionKopecks).toBe(33)
@@ -113,17 +111,24 @@ describe('деньги: сборка заказа', () => {
     expect(state.bank.totalKopecks).toBe(100)
   })
 
-  it('смешанные половины: 790 ₽ = 445 + 345, базы 111.25 / 86.25, инварианты', () => {
+  it('смешанные половины: автоматическая пицца, хост меняет пустую половину, 790 ₽ = 445 + 345', () => {
     let state = baseState()
-    state = requireState(state, 'SET_PIZZA_FLAVORS', {
+    // первый кусок маргариты создаёт авто-пиццу p01 (целиком маргарита)
+    state = claimSlices(state, 'anya', 'margherita', 1)
+    expect(state.gathering.pizzas.find((p) => p.id === 'p01')?.halfB).toBe('margherita')
+    // правая половина занята (slice 0), левая пустая — хост делает её «Четыре сыра»
+    state = apply(as(state, state.hostId), {
+      type: 'SET_PIZZA_FLAVORS',
       pizzaId: 'p01',
       halfA: 'four_cheese',
       halfB: 'margherita',
     })
-    // halfA (left) = индексы 4..7 (4 сыра), halfB (right) = 0..3 (маргарита)
-    state = claim(state, 'anya', 'p01', [4, 5, 6])
-    state = claim(state, 'borya', 'p01', [0, 1])
-    state = claim(state, 'vera', 'p01', [7])
+    // дальше участники выбирают вкус из меню: куски попадают в подходящую смешанную p01
+    state = claimSlices(state, 'anya', 'four_cheese', 2)
+    state = claimSlices(state, 'borya', 'margherita', 2)
+    state = claimSlices(state, 'vera', 'four_cheese', 1)
+    expect(state.gathering.pizzas).toHaveLength(1)
+
     const live = money(state)
     expect(live.subtotalKopecks).toBe(79000)
     expect(live.pizzas.p01?.totalKopecks).toBe(79000)
@@ -139,37 +144,25 @@ describe('деньги: сборка заказа', () => {
     expectMoneyInvariants(closed.gathering.result!.money)
   })
 
-  it('скидка 5% на 3 пиццы и 10% на 5 пицц', () => {
+  it('скидка 5% на 3 пиццы и 10% на 5 пицц: доска генерируется из кусков', () => {
     let state = baseState()
-    state = apply(as(state, state.hostId), { type: 'REMOVE_PIZZA', pizzaId: 'p02' })
-    for (let i = 0; i < 3; i += 1) {
-      if (i > 0) {
-        const added = addPizza(state, 'margherita', 'margherita')
-        state = added.state
-      }
-      const pizzaId = state.gathering.pizzas[i]?.id
-      if (!pizzaId) throw new Error('no pizza')
-      state = claim(state, 'anya', pizzaId, [0, 1])
-      state = claim(state, 'borya', pizzaId, [2, 3])
-      state = claim(state, 'vera', pizzaId, [4, 5])
+    const eaters = ['anya', 'borya', 'vera']
+    for (let i = 0; i < 22; i += 1) {
+      state = claimSlices(state, eaters[i % eaters.length]!, 'margherita', 1)
     }
     let live = money(state)
-    expect(live.orderedPizzaIds).toHaveLength(3)
+    expect(live.orderedPizzaIds).toEqual(['p01', 'p02', 'p03'])
     expect(live.discountPercent).toBe(5)
     expect(live.subtotalKopecks).toBe(207000)
     expect(live.discountKopecks).toBe(10350)
     expect(live.invoiceKopecks).toBe(196650 + 29000)
     expectMoneyInvariants(live)
 
-    for (let i = 3; i < 5; i += 1) {
-      const added = addPizza(state, 'margherita', 'margherita')
-      state = added.state
-      state = claim(state, 'anya', added.pizzaId, [0, 1])
-      state = claim(state, 'borya', added.pizzaId, [2, 3])
-      state = claim(state, 'vera', added.pizzaId, [4, 5])
+    for (let i = 22; i < 38; i += 1) {
+      state = claimSlices(state, eaters[i % eaters.length]!, 'margherita', 1)
     }
     live = money(state)
-    expect(live.orderedPizzaIds).toHaveLength(5)
+    expect(live.orderedPizzaIds).toEqual(['p01', 'p02', 'p03', 'p04', 'p05'])
     expect(live.discountPercent).toBe(10)
     expect(live.subtotalKopecks).toBe(345000)
     expect(live.discountKopecks).toBe(34500)
@@ -180,14 +173,10 @@ describe('деньги: сборка заказа', () => {
   it('пустой сбор и NO_ORDER не трогают копилку и обнуляют долги', () => {
     let state = baseState()
     state = closeEarly(state)
-    expect(state.gathering.result?.status).toBe('CLOSED_NO_ORDER')
+    expect(state.gathering.status).toBe('CLOSED_NO_ORDER')
     expect(state.gathering.result?.message).toContain('Ни одна пицца не набрала')
     expect(Object.values(money(state).persons).every((p) => p.payableKopecks === 0)).toBe(true)
     expect(state.bank.totalKopecks).toBe(0)
     expect(state.gathering.result?.money.deliveryTotalKopecks).toBe(0)
   })
 })
-
-function requireState(state: AppState, type: string, payload: Record<string, unknown>): AppState {
-  return apply(state, { type, ...payload } as AppEvent)
-}
