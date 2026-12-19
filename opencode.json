@@ -1,82 +1,73 @@
-{
+{  
   "model": "deepseek/deepseek-flash",
   "small_model": "deepseek/deepseek-flash",
   "default_agent": "lead",
-  "agents": {
+  "agent": {
     "lead": {
+      "description": "Ведущий: правка обновляет доки и гоняет цикл ≤3; реализуй — цикл по текущим docs. Единственный писатель доков.",
       "mode": "primary",
       "model": "deepseek/deepseek-flash",
-      "description": "Ведущий: «правка: …» обновляет доки и гоняет цикл ≤3; «реализуй» — цикл по текущим docs. Единственный писатель доков.",
       "prompt": "{file:./.opencode/prompts/lead.md}",
-      "permissions": [
-        { "action": "edit", "resource": "**", "effect": "deny" },
-        { "action": "edit", "resource": "docs/**", "effect": "allow" },
-        { "action": "edit", "resource": ".opencode/agent-log.md", "effect": "allow" },
-        { "action": "read", "resource": "**", "effect": "allow" },
-        { "action": "shell", "resource": "*", "effect": "deny" },
-        { "action": "shell", "resource": "git status*", "effect": "allow" },
-        { "action": "shell", "resource": "git log*", "effect": "allow" },
-        { "action": "shell", "resource": "git diff*", "effect": "allow" },
-        { "action": "shell", "resource": "git add docs/*", "effect": "allow" },
-        { "action": "shell", "resource": "git add .opencode/agent-log.md", "effect": "allow" },
-        { "action": "shell", "resource": "git commit docs/*", "effect": "allow" },
-        { "action": "shell", "resource": "git add -A*", "effect": "deny" },
-        { "action": "shell", "resource": "git add .*", "effect": "deny" },
-        { "action": "shell", "resource": "git commit -a*", "effect": "deny" },
-        { "action": "shell", "resource": "git push*", "effect": "deny" },
-        { "action": "shell", "resource": "git reset --hard*", "effect": "deny" },
-        { "action": "shell", "resource": "git rebase*", "effect": "deny" },
-        { "action": "shell", "resource": "git commit --amend*", "effect": "deny" }
-      ]
-    },
-    "critic": {
-      "mode": "subagent",
-      "model": "moonshotai/kimi-k3",
-      "description": "Критик docs до кода: противоречия, невозможные состояния, деньги, дыры, рендер. Read-only.",
-      "prompt": "{file:./.opencode/prompts/critic.md}",
-      "permissions": [
-        { "action": "read", "resource": "**", "effect": "allow" },
-        { "action": "edit", "resource": "**", "effect": "deny" },
-        { "action": "shell", "resource": "*", "effect": "deny" }
-      ]
+      "permission": {
+        "edit": "allow",
+        "bash": {
+          "*": "deny",
+          "git status*": "allow",
+          "git log*": "allow",
+          "git diff*": "allow",
+          "git add docs/*": "allow",
+          "git add .opencode/agent-log.md": "allow",
+          "git commit docs/*": "allow"
+        }
+      }
     },
     "build": {
+      "description": "Frontend-исполнитель Vue. Скаффолдинг один раз, далее правки по замечаниям. Продукт не решает.",
       "mode": "subagent",
       "model": "deepseek/deepseek-flash",
-      "description": "Frontend-исполнитель Vue. Скаффолдинг ровно один раз, далее правки по замечаниям. Продукт не решает.",
       "prompt": "{file:./.opencode/prompts/build.md}",
-      "permissions": [
-        { "action": "edit", "resource": "**", "effect": "allow" },
-        { "action": "edit", "resource": "data/**", "effect": "deny" },
-        { "action": "edit", "resource": "docs/**", "effect": "deny" },
-        { "action": "edit", "resource": "opencode.json", "effect": "deny" },
-        { "action": "edit", "resource": ".opencode/**", "effect": "deny" },
-        { "action": "shell", "resource": "*", "effect": "allow" },
-        { "action": "shell", "resource": "rm -rf *", "effect": "deny" },
-        { "action": "shell", "resource": "git push*", "effect": "deny" },
-        { "action": "shell", "resource": "git reset --hard*", "effect": "deny" },
-        { "action": "shell", "resource": "git rebase*", "effect": "deny" },
-        { "action": "shell", "resource": "git clean*", "effect": "deny" },
-        { "action": "shell", "resource": "git commit --amend*", "effect": "deny" }
-      ]
+      "permission": {
+        "edit": "allow",
+        "bash": {
+          "*": "allow",
+          "git push*": "deny",
+          "git reset --hard*": "deny",
+          "git rebase*": "deny",
+          "git clean*": "deny",
+          "git commit --amend*": "deny",
+          "rm -rf *": "deny"
+        }
+      }
+    },
+    "critic": {
+      "description": "Критик docs до кода: противоречия, невозможные состояния, деньги, дыры, рендер. Read-only.",
+      "mode": "subagent",
+      "model": "moonshotai/kimi-k3",
+      "prompt": "{file:./.opencode/prompts/critic.md}",
+      "permission": {
+        "edit": "deny",
+        "bash": { "*": "deny" }
+      }
     },
     "checker": {
+      "description": "Проверка кода против docs и сценариев: КОД / СЦЕНАРИИ / SYNC / UI. Read-only.",
       "mode": "subagent",
       "model": "zai/glm-5.3",
-      "description": "Проверка кода против docs и сценариев: КОД / СЦЕНАРИИ («сломай») / SYNC («сверь»). Read-only.",
       "prompt": "{file:./.opencode/prompts/checker.md}",
-      "permissions": [
-        { "action": "read", "resource": "**", "effect": "allow" },
-        { "action": "edit", "resource": "**", "effect": "deny" },
-        { "action": "shell", "resource": "*", "effect": "deny" },
-        { "action": "shell", "resource": "git diff*", "effect": "allow" },
-        { "action": "shell", "resource": "git status*", "effect": "allow" },
-        { "action": "shell", "resource": "git log*", "effect": "allow" },
-        { "action": "shell", "resource": "npm run *", "effect": "allow" },
-        { "action": "shell", "resource": "npm ci*", "effect": "allow" },
-        { "action": "shell", "resource": "rm*", "effect": "deny" },
-        { "action": "shell", "resource": "git push*", "effect": "deny" }
-      ]
+      "permission": {
+        "edit": "deny",
+        "bash": {
+          "*": "deny",
+          "npm run *": "allow",
+          "npm ci*": "allow",
+          "git diff*": "allow",
+          "git status*": "allow",
+          "git log*": "allow"
+        }
+      }
+    },
+    "plan": {
+      "mode": "subagent"
     }
   }
 }
