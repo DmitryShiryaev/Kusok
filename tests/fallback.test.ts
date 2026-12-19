@@ -121,7 +121,14 @@ describe('автофолбэк поверх канонической упако�
 
   it('минимум 3 считается ПОСЛЕ фолбэков: фолбэк спас H4→H6, но едоков 2 → NO_ORDER', () => {
     let state = baseState()
+    // Копилка уже содержит взнос прошлого сбора — NO_ORDER не должен её трогать.
     state.bank.totalKopecks = 500
+    state.bank.contributions.push({
+      id: 'prev-gathering',
+      gatheringId: 'prev',
+      amountKopecks: 500,
+      closedAt: state.now - 60000,
+    })
     state = claimSlices(state, 'anya', 'hawaiian', 4) // заявки одного anya
     state = claimSlices(state, 'borya', 'pepperoni', 2) // p01 P2, p02 H4
     state = setFallback(state, 'borya', 'pepperoni', 'hawaiian')
@@ -135,7 +142,8 @@ describe('автофолбэк поверх канонической упако�
     expect(state.gathering.pizzas.every((pizza) => pizza.status === 'CANCELLED')).toBe(true)
     expect(Object.values(money(state).persons).every((p) => p.payableKopecks === 0)).toBe(true)
     expect(state.bank.totalKopecks).toBe(500)
-    expect(state.bank.contributions).toHaveLength(0)
+    expect(state.bank.contributions).toHaveLength(1)
+    expect(state.bank.contributions[0]?.gatheringId).toBe('prev')
   })
 
   it('настройка фолбэка: задаётся только ACTIVE+OPEN, стирается при уходе', () => {

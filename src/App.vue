@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { assertInvariants } from './core/invariants'
 import { calculateMoney, emptyMoneyBreakdown } from './core/money'
 import { formatKopecks, formatKopecksExact } from './core/format'
 import { pizzaLabel } from './core/menu'
@@ -22,6 +23,11 @@ const toast = ref<{ text: string; kind: 'error' | 'info' } | null>(null)
 let toastTimer: ReturnType<typeof setTimeout> | null = null
 let unsubscribe: (() => void) | null = null
 
+function setState(next: AppState) {
+  if (import.meta.env.DEV) assertInvariants(next)
+  state.value = next
+}
+
 function showToast(text: string, kind: 'error' | 'info' = 'info') {
   toast.value = { text, kind }
   if (toastTimer) clearTimeout(toastTimer)
@@ -32,7 +38,7 @@ function showToast(text: string, kind: 'error' | 'info' = 'info') {
 
 async function dispatch(event: AppEvent) {
   const result = await dispatchPersisted(event)
-  state.value = result.state
+  setState(result.state)
   if (result.error) {
     showToast(result.error, 'error')
   }
@@ -50,13 +56,13 @@ async function claimFlavor(flavor: string) {
 
 onMounted(async () => {
   const opened = await openPersistence(Date.now())
-  state.value = opened.state
+  setState(opened.state)
   storageMode.value = opened.mode
   if (opened.mode === 'memory') {
     showToast('IndexedDB недоступна — состояние не сохранится после перезагрузки', 'error')
   }
   unsubscribe = subscribeRemote((remote) => {
-    state.value = remote
+    setState(remote)
   })
 })
 

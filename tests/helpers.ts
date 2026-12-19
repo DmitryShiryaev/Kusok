@@ -1,4 +1,5 @@
 import {
+  assertInvariants,
   calculateMoney,
   createInitialState,
   reduce,
@@ -12,11 +13,14 @@ import { PEOPLE } from '../src/data'
 export const NOW = 1_700_000_000_000
 
 export function baseState(now = NOW): AppState {
-  return createInitialState(PEOPLE, now)
+  const state = createInitialState(PEOPLE, now)
+  assertInvariants(state)
+  return state
 }
 
 export function apply(state: AppState, event: AppEvent): AppState {
   const result = reduce(state, event)
+  assertInvariants(result.state)
   if (result.error) {
     throw new Error(`Unexpected reducer error for ${event.type}: ${result.error}`)
   }
@@ -24,7 +28,9 @@ export function apply(state: AppState, event: AppEvent): AppState {
 }
 
 export function tryReduce(state: AppState, event: AppEvent): ReduceResult {
-  return reduce(state, event)
+  const result = reduce(state, event)
+  assertInvariants(result.state)
+  return result
 }
 
 export function as(state: AppState, actorId: string): AppState {
