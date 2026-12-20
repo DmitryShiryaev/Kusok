@@ -126,7 +126,15 @@ function releaseClaim(claimId: string) {
         </span>
         <span class="flavor-btn__price">
           кусок {{ formatKopecks(baseSliceKopecks(item.id)) }}
-          <span class="flavor-btn__plus" aria-hidden="true">+</span>
+          <svg class="flavor-btn__plus" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M12 5v14M5 12h14"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.4"
+              stroke-linecap="round"
+            />
+          </svg>
         </span>
         <span v-if="canClaim && destinations[item.id]" class="flavor-btn__dest">
           уйдёт в пиццу #{{ destinations[item.id] }}
@@ -278,14 +286,13 @@ function releaseClaim(claimId: string) {
 .flavor-btn__plus {
   width: 22px;
   height: 22px;
+  flex: none;
   border-radius: 50%;
   background: #a8322d;
   color: #fff;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 1rem;
-  font-weight: 700;
   line-height: 1;
 }
 .flavor-btn__dest {

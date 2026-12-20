@@ -88,7 +88,15 @@ function onClick() {
     @click="onClick"
   >
     <template v-if="state === 'FREE'">
-      <span class="slice-seat__plus" aria-hidden="true">+</span>
+      <svg class="slice-seat__plus" viewBox="0 0 24 24" aria-hidden="true">
+        <path
+          d="M12 5v14M5 12h14"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.4"
+          stroke-linecap="round"
+        />
+      </svg>
     </template>
     <template v-else-if="state === 'CLAIMED' && owner">
       <span class="slice-seat__initials" aria-hidden="true">{{ initials }}</span>
@@ -199,9 +207,11 @@ function onClick() {
   cursor: default;
 }
 .slice-seat__plus {
-  font-size: 24px;
-  font-weight: 500;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  display: block;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45));
 }
 .slice-seat__initials {
   font-size: 13px;
